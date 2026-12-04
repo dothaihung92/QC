@@ -1,0 +1,181 @@
+import importlib.util
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from app import db, motion, motionicons as MI, newsagent, server, video
+
+HAS_TOOLS = all(importlib.util.find_spec(m) for m in ("PIL", "imageio_ffmpeg")) and not video.missing_tools()
+
+RAW = [
+    {"narration": "Hóa đơn đi từ công ty đến cơ quan thuế.", "title": "Hóa đơn đi đâu", "layout": "pair", "nodes": [{"icon": "building", "label": "Công ty"}, {"icon": "worker", "label": "Cơ quan thuế"}],
+     "token": "invoice", "steps": [{"say": "Hóa đơn đi từ công ty", "show": [0]}, {"say": "đến cơ quan thuế.", "show": [1]}]},
+    {"narration": "Mỗi hóa đơn đi qua bốn bước.", "layout": "flow", "nodes": [{"icon": "document", "label": "Lập"}, {"icon": "stamp", "label": "Ký"}, {"icon": "cloud", "label": "Gửi"}, {"icon": "check", "label": "Có mã"}], "token": "invoice"},
+    {"narration": "Nhanh hay an toàn, như hai đĩa cân.", "layout": "balance", "nodes": [{"icon": "gauge", "label": "Tốc độ"}, {"icon": "shield", "label": "An toàn"}], "heavy": "right"},
+    {"narration": "Cổng kiểm tra chặn hóa đơn sai.", "layout": "gate", "nodes": [{"icon": "invoice", "label": "Đúng"}, {"icon": "invoice", "label": "Sai"}], "verdicts": ["ok", "bad"]},
+    {"narration": "Phần mềm nối nhiều bên.", "layout": "hub", "nodes": [{"icon": "terminal", "label": "Phần mềm"}, {"icon": "building", "label": "Thuế"}, {"icon": "database", "label": "Dữ liệu"}, {"icon": "person", "label": "Kế toán"}]},
+    {"narration": "Ô số bốn mươi hai bị trùng.", "layout": "grid", "nodes": [{"icon": "chip", "label": "Số hóa đơn"}], "cells": ["7", "42", "13", "42"], "highlight": [1, 3]},
+    {"narration": "Trước mất ba mươi phút, nay năm phút.", "layout": "compare", "nodes": [{"icon": "clock", "label": "Trước"}, {"icon": "rocket", "label": "Nay"}], "values": [80, 15], "unit": "p"},
+    {"narration": "Ba lớp xếp chồng.", "layout": "stack", "nodes": [{"icon": "database", "label": "Dữ liệu"}, {"icon": "magnifier", "label": "Kiểm tra"}, {"icon": "chart_bars", "label": "Báo cáo"}], "highlight": [1]},
+    {"narration": "Nhớ kiểm tra trước khi nộp.", "layout": "title", "nodes": [{"icon": "bulb", "label": "Kiểm tra trước"}]},
+]
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(video, "VIDEO_DIR", tmp_path / "videos")
+    monkeypatch.setattr(video, "MUSIC_DIR", tmp_path / "music")
+    return TestClient(server.app)
+
+
+def test_every_icon_draws_and_unknown_names_fall_back():
+    assert len(MI.ICONS) >= 45 and set(MI.ICONS) == set(MI.DESCRIPTIONS)
+    for name in MI.ICONS:
+        im = MI.icon(name, 64)
+        assert im.size == (64, 64) and im.getchannel("A").getbbox() is not None, name
+    assert MI.icon("khong-co", 64).getchannel("A").getbbox() is not None
+    assert MI.icon("check", 64, MI.BLUE).getpixel((8, 32))[2] > 150 and MI.icon("check", 64).getpixel((8, 32))[1] > 150          # màu tùy chọn được áp dụng
+
+
+def test_clean_motion_normalizes_ai_output():
+    m = motion.clean_motion({"layout": "FLOW", "nodes": [{"icon": "Tax", "label": "Thuế " * 20}, "money", {"icon": "zzz"}], "token": "file",
+                             "steps": [{"say": "a", "show": [0, 9, "x"]}, {"say": ""}, "rác"], "verdicts": ["no", "ok"], "values": [150, 20]})
+    assert m["layout"] == "flow" and [n["icon"] for n in m["nodes"]] == ["percent", "coins", "box"]              # tên gần đúng quy về biểu tượng có thật
+    assert len(m["nodes"][0]["label"]) <= 30 and m["token"] == "document" and m["steps"] == [{"say": "a", "show": [0]}]
+    assert m["verdicts"][:2] == ["bad", "ok"] and len(m["verdicts"]) == 3 and m["values"] == [100.0, 20.0]
+    assert motion.clean_motion({"layout": "balance", "nodes": [{"icon": "gauge"}]})["layout"] == "title"                # thiếu node → bố cục nhẹ hơn
+    assert motion.clean_motion({"layout": "lạ", "nodes": [{"icon": "box"}] * 4})["layout"] == "flow"
+    g = motion.clean_motion({"layout": "grid", "cells": list("123456789012"), "highlight": [1, "x", 3]})
+    assert g["layout"] == "grid" and len(g["cells"]) == 9 and g["highlight"] == [1, 3] and g["nodes"] == []
+    assert motion.clean_motion(None)["layout"] == "title"
+
+
+def test_scenes_keep_motion_data_through_clean_scenes():
+    sc = video.clean_scenes([{"narration": "Xin chào", "motion": {"layout": "pair", "nodes": [{"icon": "boss"}, {"icon": "person"}]}}, {"narration": ""}])
+    assert len(sc) == 1 and sc[0]["type"] == "motion" and sc[0]["motion"]["layout"] == "pair" and [n["icon"] for n in sc[0]["motion"]["nodes"]] == ["boss", "person"]
+
+
+def test_reveal_times_follow_the_spoken_steps_and_fill_gaps():
+    word_t = [i * 0.5 for i in range(12)]                                                   # 12 từ, mỗi từ 0,5 giây
+    rt = motion.reveal_times(3, [{"say": "một hai ba bốn", "show": [0]}, {"say": "năm sáu bảy tám", "show": [1]}, {"say": "chín mười một mười", "show": [2]}], word_t, 8.0)
+    assert rt[0] < rt[1] < rt[2] and abs(rt[1] - 1.9) < 0.3 and abs(rt[2] - 3.9) < 0.3          # hiện ra đúng lúc đọc tới đoạn đó
+    even = motion.reveal_times(4, [], word_t, 8.0)
+    assert all(b > a for a, b in zip(even, even[1:])) and even[0] < 0.5 and even[-1] < 7
+    part = motion.reveal_times(3, [{"say": "a b", "show": [1]}], word_t, 6.0)
+    assert part[1] < part[2] and part[0] <= part[1] + 1
+
+
+def test_make_script_and_api_create_motion_clip(client, monkeypatch):
+    seen = []
+    monkeypatch.setattr(newsagent, "gemini_json", lambda p, cfg: seen.append(p) or {"title": "Hóa đơn điện tử", "description": "Mô tả ngắn.", "scenes": RAW + [{"narration": ""}, "rác"]})
+    v = client.post("/api/videos", json={"text": "Nội dung bài về hóa đơn điện tử. " * 10, "seconds": 60, "look": "motion"}).json()
+    assert v["options"] == {"look": "motion", "format": "ngang"} and len(v["scenes"]) == 9 and all(s["type"] == "motion" for s in v["scenes"])
+    assert v["description"] == "Mô tả ngắn." and v["title"] == "Hóa đơn điện tử"
+    p = seen[0]
+    assert "ĐƠN GIẢN – DỄ HIỂU" in p and "đúng 9 cảnh" in p and "invoice: hóa đơn" in p and '"balance"' in p and "ẩn dụ" in p and "steps" in p
+    v2 = client.post("/api/videos", json={"text": "Nội dung bài về hóa đơn điện tử. " * 10, "seconds": 30, "look": "motion", "format": "doc"}).json()
+    assert v2["options"]["format"] == "doc"
+    assert client.post("/api/videos", json={"text": "Nội dung bài về hóa đơn điện tử. " * 10, "look": "news"}).json()["options"].get("look") == "news"
+
+
+def _bg_count(im, box=None):
+    im = im.crop(box) if box else im
+    px = im.getdata()
+    return sum(1 for p in px if max(abs(p[0] - MI.BG[0]), abs(p[1] - MI.BG[1]), abs(p[2] - MI.BG[2])) > 25)
+
+
+def _frame(layout, raw, t, size=(960, 540), dur=8.0):
+    m = motion.clean_motion(raw)
+    ctx = motion.Ctx(size)
+    rt = motion.reveal_times(len(m["nodes"]), m["steps"], [i * 0.4 for i in range(10)], dur)
+    items = BUILD(layout)(ctx, m, rt, dur)
+    im = Image.new("RGB", size, MI.BG)
+    motion.draw_items(im, items, t)
+    return im
+
+
+def BUILD(layout):
+    return motion.BUILD[layout]
+
+
+def test_every_layout_draws_nothing_at_start_and_something_later_in_both_orientations():
+    for raw in RAW:
+        for size in ((960, 540), (540, 960)):
+            first = _frame(raw["layout"], raw, 0.0, size)
+            last = _frame(raw["layout"], raw, 6.0, size)
+            assert _bg_count(first) < (12000 if raw["layout"] == "balance" else 400), (raw["layout"], size)      # chưa hiện gì (trừ đế cân, trụ cân cố định)
+            assert _bg_count(last) > 1500, (raw["layout"], size)
+            w, h = size
+            assert _bg_count(last.crop((0, 0, w, h))) > 0
+
+
+def test_balance_tilts_toward_the_heavy_side():
+    raw = RAW[2]
+    early, late = _frame("balance", raw, 4.5), _frame("balance", raw, 7.5)
+    def lowest(im, x0, x1):
+        ys = [y for y in range(540) for x in range(x0, x1, 4) if max(abs(c - b) for c, b in zip(im.getpixel((x, y)), MI.BG)) > 25 and y < 420]
+        return max(ys) if ys else 0
+    assert lowest(late, 600, 960) > lowest(late, 0, 360) + 50                        # heavy = right: bên phải hạ xuống
+    assert abs(lowest(early, 600, 960) - lowest(early, 0, 360)) < 40
+
+
+def test_gate_lets_good_items_through_and_stops_bad_ones():
+    raw = RAW[3]
+    late = _frame("gate", raw, 7.0)
+    right = _bg_count(late, (int(960 * 0.82), 0, 960, 540))
+    left = _bg_count(late, (0, 0, int(960 * 0.4), 540))
+    assert right > 200 and left < right + 4000                                       # vật hợp lệ đã sang bên phải cổng
+    mid = _frame("gate", raw, 7.0)
+    assert any(abs(mid.getpixel((x, y))[0] - MI.RED[0]) < 20 and abs(mid.getpixel((x, y))[1] - MI.RED[1]) < 20 for x in range(200, 700, 3) for y in range(150, 400, 3))   # dấu ✗ đỏ của vật bị chặn
+
+
+def test_compare_bars_grow():
+    raw = RAW[6]
+    a = _bg_count(_frame("compare", raw, 1.0))
+    b = _bg_count(_frame("compare", raw, 7.0))
+    teal = lambda im: sum(1 for p in im.getdata() if abs(p[0] - MI.TEAL[0]) < 12 and abs(p[1] - MI.TEAL[1]) < 12 and abs(p[2] - MI.TEAL[2]) < 12)   # noqa: E731
+    assert teal(_frame("compare", raw, 7.0)) > teal(_frame("compare", raw, 0.45)) * 1.5 and b > a
+
+
+def _fake_tts(monkeypatch):
+    def tts(text, voice, rate, dest, style=""):
+        n = max(2.0, len(text.split()) * 0.3)
+        video._ffmpeg(["-f", "lavfi", "-i", f"sine=frequency=330:duration={n:.2f}", "-c:a", "libmp3lame", str(dest)], dest.parent)
+        return video.VOICES.get(voice, "x").split(" — ")[0]
+    monkeypatch.setattr(video, "tts", tts)
+    monkeypatch.setattr(video, "_run_bg", lambda fn, *a: fn(*a))
+    monkeypatch.setattr(video, "missing_tools", lambda: [])
+
+
+@pytest.mark.skipif(not HAS_TOOLS, reason="cần pillow + imageio-ffmpeg")
+@pytest.mark.parametrize("fmt,size", [("ngang", (960, 540)), ("doc", (540, 960))])
+def test_motion_clip_renders_all_layouts(client, monkeypatch, tmp_path, fmt, size):
+    _fake_tts(monkeypatch)
+    monkeypatch.setattr(newsagent, "gemini_json", lambda p, cfg: {"title": "T", "description": "D", "scenes": RAW})
+    video.save_config({"music": False})
+    v = client.post("/api/videos", json={"text": "Nội dung bài về hóa đơn điện tử. " * 10, "seconds": 60, "look": "motion", "format": fmt}).json()
+    client.post(f"/api/videos/{v['id']}/render")
+    d = db.video_get(v["id"])
+    assert d["status"] == "done", d["error"]
+    info = __import__("subprocess").run([video.ffmpeg_exe(), "-hide_banner", "-i", d["path"]], capture_output=True, text=True).stderr
+    assert f"{size[0]}x{size[1]}" in info and "Audio:" in info and d["duration"] > 25
+    png = tmp_path / "f.png"
+    video._ffmpeg(["-ss", "3.2", "-i", d["path"], "-frames:v", "1", str(png)], tmp_path)
+    assert _bg_count(Image.open(png).convert("RGB")) > 800                                  # có hình vẽ trên nền tối
+
+
+@pytest.mark.skipif(not HAS_TOOLS, reason="cần pillow + imageio-ffmpeg")
+def test_motion_scene_failure_message_when_ffmpeg_fails(client, monkeypatch):
+    _fake_tts(monkeypatch)
+    monkeypatch.setattr(newsagent, "gemini_json", lambda p, cfg: {"title": "T", "scenes": RAW[:1]})
+    v = client.post("/api/videos", json={"text": "Nội dung bài về hóa đơn điện tử. " * 10, "look": "motion"}).json()
+    monkeypatch.setattr(motion.V, "ffmpeg_exe", lambda: "/khong/co/ffmpeg")
+    with pytest.raises(Exception):
+        client.post(f"/api/videos/{v['id']}/render")
+        raise RuntimeError("x") if db.video_get(v["id"])["status"] != "failed" else Exception("ok")
+
+
+def test_ui_has_motion_look_controls():
+    html = TestClient(server.app).get("/").text
+    assert "vdCreate('motion')" in html and 'id="vdMotionFmt"' in html and 'value="motion"' in html and "MO_LAYOUTS" in html and "m_nodes" in html

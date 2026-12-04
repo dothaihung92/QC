@@ -674,6 +674,8 @@
         <option value="60">~60 giây</option><option value="120">~2 phút</option>
         <option value="180">~3 phút</option></select>
       <div class="btns"><button class="btn pri" id="vdMake" onclick="vdCreate()">✨ AI viết kịch bản</button>
+        <button class="btn pri" id="vdMakeMotion" onclick="vdCreate('motion')" title="AI viết lời đọc dễ hiểu rồi TỰ THIẾT KẾ hình cho từng cảnh (cái cân, cổng kiểm tra, dây chuyền, nhân vật…) trên nền tối như clip giải thích công nghệ">🎞 Làm clip Hoạt họa giải thích</button>
+        <select id="vdMotionFmt" style="width:auto" title="Khung hình của clip hoạt họa"><option value="ngang">Ngang 16:9 (YouTube)</option><option value="doc">Dọc 9:16 (Reels / TikTok)</option></select>
         <button class="btn pri" id="vdMakeNews" onclick="vdCreate('news')" title="AI chỉ giữ các ý QUAN TRỌNG của bài: ảnh minh họa phía trên, chữ to nhấn mạnh phía dưới, cảnh cuối thẻ liên hệ; kèm sẵn nội dung đăng Facebook có chữ ký thương hiệu">📰 Làm clip Tin nhanh (chỉ ý quan trọng)</button></div>
       <p class="muted small" id="vdKeyHint"></p>
     </div>
@@ -701,6 +703,7 @@
         <option value="general">Phổ thông — nhịp nhanh hơn, nhiều chữ hơn</option></select>
       <label>Kiểu clip</label>
       <select id="vdLook"><option value="tech">Công nghệ (nền xanh đen, chip, cửa sổ trình duyệt, bong bóng chat) — kiểu review công cụ / repo GitHub</option>
+        <option value="motion">Hoạt họa giải thích (nền tối, nhân vật + biểu tượng, hình ẩn dụ do AI thiết kế) — đơn giản, dễ hiểu</option>
         <option value="news">Tin nhanh (ảnh minh họa + chữ to nhấn mạnh + thẻ liên hệ) — kiểu bản tin ngắn</option>
         <option value="doodle">Vẽ tay trên giấy (hình AI vẽ lộ dần, có bàn tay cầm bút) — cần Gemini key</option>
         <option value="explainer">Giải thích (sơ đồ, thẻ kính, phụ đề vàng) — kiểu clip công nghệ</option>
@@ -1332,13 +1335,13 @@ async function vdSave() {
   $('vdPexels').value = ''; $('vdGKey').value = ''; toast('✅ Đã lưu cài đặt clip'); loadVideo();
 }
 async function vdCreate(look = '') {
-  const btn = $(look === 'news' ? 'vdMakeNews' : 'vdMake'), old = btn.innerHTML;
-  $('vdMake').disabled = $('vdMakeNews').disabled = true; btn.textContent = '⏳ AI đang viết kịch bản...';
+  const btn = $(look === 'news' ? 'vdMakeNews' : look === 'motion' ? 'vdMakeMotion' : 'vdMake'), old = btn.innerHTML;
+  $('vdMake').disabled = $('vdMakeNews').disabled = $('vdMakeMotion').disabled = true; btn.textContent = '⏳ AI đang viết kịch bản...';
   try {
-    const r = await api('/api/videos', { method: 'POST', body: { text: $('vdText').value, seconds: +$('vdLen').value, image_url: $('vdImg').value, article_url: $('vdArt').value.trim(), look } });
+    const r = await api('/api/videos', { method: 'POST', body: { text: $('vdText').value, seconds: +$('vdLen').value, image_url: $('vdImg').value, article_url: $('vdArt').value.trim(), look, format: look === 'motion' ? $('vdMotionFmt').value : '' } });
     toast(`✅ Đã có kịch bản${r.format_name ? ' — kiểu "' + r.format_name + '"' : ''} — xem lại bên dưới rồi bấm Dựng clip`);
     await vdLoadList();
-  } finally { $('vdMake').disabled = $('vdMakeNews').disabled = false; btn.innerHTML = old; }
+  } finally { $('vdMake').disabled = $('vdMakeNews').disabled = $('vdMakeMotion').disabled = false; btn.innerHTML = old; }
 }
 async function vdLoadList() {
   VIDEOS = await api('/api/videos');
@@ -1347,12 +1350,26 @@ async function vdLoadList() {
   if (VIDEOS.some(v => v.status === 'rendering') && document.getElementById('video').classList.contains('active'))
     vdTimer = setTimeout(vdLoadList, 3000);
 }
-const VD_TYPES = { news: 'Tin nhanh (ảnh + chữ nhấn mạnh)', visual: 'Cảnh hình minh họa', bars: 'Biểu đồ cột (lãi / lỗ)', calc: 'Bảng tính từng bước', hero: 'Mở đầu (logo + chip)', browser: 'Cửa sổ trình duyệt', doodle: 'Trang vẽ tay', hook: 'Mở đầu', stat: 'Con số nổi bật', list: 'Danh sách ý', flow: 'Sơ đồ cây (gốc + nhánh)', steps: 'Các bước nối nhau', text: 'Chỉ tiêu đề', cta: 'Kêu gọi liên hệ',
+const VD_TYPES = { motion: 'Hoạt họa giải thích', news: 'Tin nhanh (ảnh + chữ nhấn mạnh)', visual: 'Cảnh hình minh họa', bars: 'Biểu đồ cột (lãi / lỗ)', calc: 'Bảng tính từng bước', hero: 'Mở đầu (logo + chip)', browser: 'Cửa sổ trình duyệt', doodle: 'Trang vẽ tay', hook: 'Mở đầu', stat: 'Con số nổi bật', list: 'Danh sách ý', flow: 'Sơ đồ cây (gốc + nhánh)', steps: 'Các bước nối nhau', text: 'Chỉ tiêu đề', cta: 'Kêu gọi liên hệ',
   compare: 'So sánh 2 cột (Trước | Sau)', quote: 'Trích dẫn lớn (văn bản)', timeline: 'Dòng thời gian (mốc | sự kiện)', checklist: 'Checklist tích dần', qa: 'Hỏi – đáp (câu hỏi, trả lời)', rank: 'Xếp hạng Top (#số)' };
 const vdWords = (t) => (t.match(/[\p{L}\p{N}]+/gu) || []).length;
 const vdEst = (scenes) => Math.round(scenes.reduce((n, s) => n + vdWords(s.narration) / 3 + 0.3, 0));
 const vdFmtSec = (n) => n >= 60 ? `${Math.floor(n / 60)} phút ${n % 60} giây` : `${n} giây`;
+const MO_LAYOUTS = [['title','title: Mở đầu / chốt ý: một biểu tượng lớn + tên'],['pair','pair: Hai thứ nối với nhau, có vật chạy từ A sang B'],['flow','flow: Dây chuyền 2–5 bước, vật đi lần lượt qua từng bước'],['balance','balance: Cái cân hai bên, nghiêng về bên nặng hơn'],['gate','gate: Cổng kiểm tra: các vật đi tới cổng, vật hợp lệ qua, vật sai bị chặn'],['hub','hub: Một trung tâm nối ra 3–6 thứ xung quanh'],['grid','grid: Dãy ô số / ô dữ liệu'],['compare','compare: Hai thanh so sánh'],['stack','stack: Các lớp xếp chồng']];
+const MO_ICONS = 'person, worker, boss, people, computer, laptop, phone, server, database, cloud, document, invoice, folder, stamp, calculator, coins, banknote, safe, building, shield, lock, key, gear, clock, calendar, bell, check, cross, warning, magnifier, chart_bars, chart_line, pie, gauge, rocket, bug, trash, box, chip, terminal, bulb, question, brick, gate, truck, star, mail, cart, percent';
 function vdScene(v, s, i) {
+  if (s.type === 'motion') { const m = s.motion || {}, d = `data-v="${v.id}" data-i="${i}"`; return `<div style="border-left:3px solid #52c7b8;padding-left:10px;margin:8px 0">
+    <b class="small">Cảnh ${i + 1}</b> <button class="btn" style="padding:2px 8px" onclick="vdDelScene(${v.id},${i})">✕</button>
+    <input type="hidden" ${d} data-f="type" value="motion">
+    <textarea ${d} data-f="narration" rows="3" placeholder="Lời đọc (đơn giản, dễ hiểu)">${esc(s.narration)}</textarea>
+    <div class="row"><div class="col" style="flex-basis:150px"><input ${d} data-f="headline" value="${esc(s.headline || '')}" placeholder="Nhãn nhỏ đầu cảnh"></div>
+      <div class="col" style="flex-basis:220px"><select ${d} data-f="m_layout">${MO_LAYOUTS.map(([k, t]) => `<option value="${k}" ${k === m.layout ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div></div>
+    <textarea ${d} data-f="m_nodes" rows="3" title="Biểu tượng có sẵn: ${esc(MO_ICONS)}" placeholder="Mỗi dòng 1 hình: biểu_tượng | nhãn ngắn (vd invoice | Hóa đơn)">${esc((m.nodes || []).map(n => n.icon + ' | ' + (n.label || '')).join('\n'))}</textarea>
+    <div class="row"><div class="col" style="flex-basis:130px"><input ${d} data-f="m_token" value="${esc(m.token || '')}" placeholder="Vật chạy (token)"></div>
+      <div class="col" style="flex-basis:130px"><select ${d} data-f="m_heavy">${['left', 'right', 'equal'].map(k => `<option value="${k}" ${k === m.heavy ? 'selected' : ''}>Cân: ${{ left: 'nặng bên trái', right: 'nặng bên phải', equal: 'cân bằng' }[k]}</option>`).join('')}</select></div>
+      <div class="col" style="flex-basis:180px"><input ${d} data-f="m_cells" value="${esc((m.cells || []).join(', '))}" placeholder="Ô số (cách nhau dấu phẩy)"></div>
+      <div class="col" style="flex-basis:120px"><input ${d} data-f="m_values" value="${esc((m.values || []).join(', '))}" placeholder="2 số 0-100"></div></div>
+  </div>`; }
   if (s.type === 'news') return `<div style="border-left:3px solid #f59e0b;padding-left:10px;margin:8px 0">
     <b class="small">Cảnh ${i + 1}</b> <button class="btn" style="padding:2px 8px" onclick="vdDelScene(${v.id},${i})">✕</button>
     <input type="hidden" data-v="${v.id}" data-i="${i}" data-f="type" value="news">
@@ -1530,6 +1547,13 @@ function vdCollect(id) {
     else if (f === 'focus') sc[f] = el.value.trim() === '' ? -1 : +el.value;
     else if (f === 'hl') sc[f] = el.value.split(',').map(x => x.trim()).filter(Boolean);
     else if (f === 'panels') sc[f] = el.value.split('\n').map(x => x.trim()).filter(Boolean).map(l => { const [a, ...b] = l.split('|'); return { label: a.trim(), visual: b.join('|').trim() }; });
+    else if (f.startsWith('m_')) {
+      sc.motion = { ...(sc.motion || {}) };
+      if (f === 'm_nodes') sc.motion.nodes = el.value.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const [a, ...b] = l.split('|'); return { icon: a.trim(), label: b.join('|').trim() }; });
+      else if (f === 'm_cells') sc.motion.cells = el.value.split(',').map(x => x.trim()).filter(Boolean);
+      else if (f === 'm_values') sc.motion.values = el.value.split(',').map(x => parseFloat(x)).filter(x => !isNaN(x));
+      else sc.motion[f.slice(2)] = el.value;
+    }
     else sc[f] = el.value; });
   const out = { title: $('vt' + id).value, description: $('vds' + id).value, scenes };
   if ($('vdi' + id)) out.images = $('vdi' + id).value.split('\n').map(x => x.trim()).filter(Boolean);

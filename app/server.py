@@ -1079,6 +1079,7 @@ class ScriptIn(BaseModel):
     seconds: int = 45
     image_url: str = ""
     look: str = ""                        # "news" = kiểu Tin nhanh cho riêng clip này
+    format: str = ""                      # khung hình riêng cho clip hoạt họa: ngang | doc
     article_url: str = ""                 # link bài viết gốc: lấy ảnh trong bài làm ảnh minh họa (kiểu Tin nhanh)
 
 
@@ -1090,6 +1091,8 @@ def video_create(body: ScriptIn):
     except video.VideoError as e:
         raise HTTPException(400, str(e))
     opts = None
+    if sc.get("format") == "motion":
+        opts = {"look": "motion", "format": body.format if body.format in ("ngang", "doc") else "ngang"}
     if sc.get("format") == "news":
         from . import newslook
         art = body.article_url.strip()

@@ -149,7 +149,7 @@ def save_config(body: dict) -> dict:
         cur["audience"] = "expert"
     if cur["audience"] not in ("expert", "general"):
         cur["audience"] = DEFAULTS["audience"]
-    if cur["look"] not in ("doodle", "tech", "explainer", "classic", "news"):
+    if cur["look"] not in ("doodle", "tech", "explainer", "classic", "news", "motion"):
         cur["look"] = DEFAULTS["look"]
     from . import formats, themes
     if cur["theme"] != "auto" and cur["theme"] not in themes.THEMES:
@@ -344,7 +344,7 @@ EXPERT_BLOCK = (
 )
 EXPERT_WPS = 2.6                 # giải trình: đọc rõ, vừa phải (từ / giây)
 WORDS_PER_SEC = 3.0                  # tốc độ đọc tiếng Việt trung bình của giọng máy (đo từ clip thật)
-SCENE_TYPES = ("news", "hook", "stat", "list", "flow", "steps", "text", "cta", "doodle", "hero", "browser", "calc", "visual", "bars",
+SCENE_TYPES = ("motion", "news", "hook", "stat", "list", "flow", "steps", "text", "cta", "doodle", "hero", "browser", "calc", "visual", "bars",
                "compare", "quote", "timeline", "checklist", "qa", "rank")
 DOODLE_PAGES = {30: 3, 45: 4, 60: 5, 120: 8, 180: 12}   # giây → số trang của clip vẽ tay (~15 giây / trang)
 
@@ -517,6 +517,7 @@ def _item_text(x) -> str:
 
 
 def clean_scenes(scenes) -> list:
+    from . import motion as _motion
     out = []
     for s in scenes or []:
         if not isinstance(s, dict):
@@ -529,6 +530,8 @@ def clean_scenes(scenes) -> list:
             items = items.splitlines()
         items = [t[:220] for t in (_item_text(x) for x in items) if t][:5]
         typ = str(s.get("type", "")).strip().lower()
+        if isinstance(s.get("motion"), dict):
+            typ = "motion"
         panels = []
         for pv in (s.get("panels") or [])[:4]:
             if isinstance(pv, str):
@@ -547,7 +550,8 @@ def clean_scenes(scenes) -> list:
             focus = int(s.get("focus", -1))
         except (TypeError, ValueError):
             focus = -1
-        out.append({"type": typ if typ in SCENE_TYPES else ("stat" if s.get("big") else "list" if items else "text"),
+        out.append({**({"motion": _motion.clean_motion(s.get("motion"))} if typ == "motion" else {}),
+                    "type": typ if typ in SCENE_TYPES else ("stat" if s.get("big") else "list" if items else "text"),
                     "chips": chips, "url": str(s.get("url", "")).strip()[:60], "url_title": str(s.get("url_title", "")).strip()[:50],
                     "recap": str(s.get("recap", "")).strip()[:140],
                     "focus": focus, "tone": str(s.get("tone", "")).strip().lower()[:8], "note": str(s.get("note", "")).strip()[:60],
@@ -566,6 +570,9 @@ def make_script(text: str, seconds: int = 45, look: str = "") -> dict:
     if len(text) < 80:
         raise VideoError("Nội dung quá ngắn để làm clip (cần ít nhất vài câu)")
     cfg = get_config()
+    if (look or cfg["look"]) == "motion":            # Hoạt họa giải thích: nền tối, nhân vật + biểu tượng, hình ẩn dụ do AI thiết kế
+        from . import motion
+        return motion.make_script(text, seconds, cfg)
     if (look or cfg["look"]) == "news":              # Tin nhanh: chỉ giữ ý quan trọng, ảnh minh họa + chữ nhấn mạnh
         from . import newslook
         return newslook.make_script(text, seconds, cfg)
@@ -1602,7 +1609,11 @@ def _render_safe(video_id: int):
 def render(video_id: int):
     v = db.video_get(video_id)
     cfg = get_config()
-    if ((v.get("options") or {}).get("look") or cfg["look"]) == "news":
+    look = (v.get("options") or {}).get("look") or cfg["look"]
+    if look == "motion":
+        from . import motion
+        return motion.render(video_id)
+    if look == "news":
         from . import newslook
         return newslook.render(video_id)
     size = SIZES[cfg["format"]]
