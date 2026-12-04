@@ -18,6 +18,8 @@ RAW = [
     {"narration": "Ô số bốn mươi hai bị trùng.", "layout": "grid", "nodes": [{"icon": "chip", "label": "Số hóa đơn"}], "cells": ["7", "42", "13", "42"], "highlight": [1, 3]},
     {"narration": "Trước mất ba mươi phút, nay năm phút.", "layout": "compare", "nodes": [{"icon": "clock", "label": "Trước"}, {"icon": "rocket", "label": "Nay"}], "values": [80, 15], "unit": "p"},
     {"narration": "Ba lớp xếp chồng.", "layout": "stack", "nodes": [{"icon": "database", "label": "Dữ liệu"}, {"icon": "magnifier", "label": "Kiểm tra"}, {"icon": "chart_bars", "label": "Báo cáo"}], "highlight": [1]},
+    {"narration": "Máy tính nối với trợ lý AI nhưng có đường bị chặn.", "layout": "graph", "nodes": [{"icon": "chip", "label": "Rust"}, {"icon": "desk", "label": "Lập trình"}, {"icon": "robot", "label": "AI agent", "note": "Viết giúp!"}],
+     "links": [{"from": 0, "to": 1, "kind": "flow"}, {"from": 1, "to": 2, "kind": "talk"}, {"from": 0, "to": 2, "kind": "bad"}], "callout": "Vì sao?"},
     {"narration": "Nhớ kiểm tra trước khi nộp.", "layout": "title", "nodes": [{"icon": "bulb", "label": "Kiểm tra trước"}]},
 ]
 
@@ -70,7 +72,7 @@ def test_make_script_and_api_create_motion_clip(client, monkeypatch):
     seen = []
     monkeypatch.setattr(newsagent, "gemini_json", lambda p, cfg: seen.append(p) or {"title": "Hóa đơn điện tử", "description": "Mô tả ngắn.", "scenes": RAW + [{"narration": ""}, "rác"]})
     v = client.post("/api/videos", json={"text": "Nội dung bài về hóa đơn điện tử. " * 10, "seconds": 60, "look": "motion"}).json()
-    assert v["options"] == {"look": "motion", "format": "ngang"} and len(v["scenes"]) == 9 and all(s["type"] == "motion" for s in v["scenes"])
+    assert v["options"] == {"look": "motion", "format": "ngang"} and len(v["scenes"]) == len(RAW) and all(s["type"] == "motion" for s in v["scenes"])
     assert v["description"] == "Mô tả ngắn." and v["title"] == "Hóa đơn điện tử"
     p = seen[0]
     assert "ĐƠN GIẢN – DỄ HIỂU" in p and "đúng 9 cảnh" in p and "invoice: hóa đơn" in p and '"balance"' in p and "ẩn dụ" in p and "steps" in p
@@ -238,3 +240,21 @@ def test_background_moves_slowly_and_has_glow():
     assert bg.size == (int(960 * 1.12), int(540 * 1.12))
     px = [bg.getpixel((x, y)) for x in range(0, 1000, 50) for y in range(0, 580, 50)]
     assert len({p for p in px}) > 8 and any(p[1] > MI.BG[1] + 4 for p in px)                   # không phải một màu đặc: có vầng sáng + chấm lưới
+
+
+def test_graph_links_are_cleaned_and_drawn_progressively():
+    m = motion.clean_motion({"layout": "graph", "nodes": [{"icon": "chip"}, {"icon": "robot"}, {"icon": "desk"}],
+                             "links": [{"from": 0, "to": 1, "kind": "bad"}, {"from": 0, "to": 9}, {"from": 1, "to": 1}, {"from": "x", "to": 2}, {"from": 1, "to": 2, "kind": "weird"}]})
+    assert m["links"] == [{"from": 0, "to": 1, "kind": "bad"}, {"from": 1, "to": 2, "kind": "flow"}]
+    assert motion.clean_motion({"layout": "graph", "nodes": [{"icon": "chip"}, {"icon": "robot"}, {"icon": "desk"}]})["links"]       # không có links: tự nối dây chuyền
+    raw = RAW[8]
+    blue = lambda im: sum(1 for p in im.getdata() if abs(p[0] - MI.BLUE[0]) < 20 and abs(p[1] - MI.BLUE[1]) < 20 and abs(p[2] - MI.BLUE[2]) < 20)   # noqa: E731
+    assert blue(_frame("graph", raw, 7.5)) > blue(_frame("graph", raw, 2.2)) > 0 or blue(_frame("graph", raw, 7.5)) > 150
+    red = lambda im: sum(1 for p in im.getdata() if abs(p[0] - MI.RED[0]) < 20 and abs(p[1] - MI.RED[1]) < 20 and abs(p[2] - MI.RED[2]) < 20)       # noqa: E731
+    assert red(_frame("graph", raw, 9.5)) > 20                                          # dấu ✗ của đường bị cản
+
+
+def test_only_list_like_layouts_keep_a_background_card_and_question_callout_is_yellow():
+    assert motion.PANELED == {"stack", "grid"}
+    img = _frame("title", {"layout": "title", "nodes": [{"icon": "bulb", "label": ""}], "callout": "Vì sao?"}, 8.0)
+    assert sum(1 for p in img.crop((300, 430, 660, 520)).getdata() if abs(p[0] - MI.YELLOW[0]) < 15 and abs(p[1] - MI.YELLOW[1]) < 15) > 300

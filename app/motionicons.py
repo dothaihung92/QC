@@ -453,13 +453,39 @@ def percent(c, color=ORANGE):                                # thuế suất %
     c.ell(56, 58, 70, 72, WHITE)
 
 
+def robot(c, color=ORANGE):                                  # trợ lý AI (khối cam, hai mắt, chân ăng-ten) như "AI agent"
+    for i in range(4):
+        c.rect(26 + i * 15, 70, 32 + i * 15, 82, (170, 90, 70))
+    c.rect(6, 36, 16, 50, color)
+    c.rect(84, 36, 94, 50, color)
+    c.rect(14, 22, 86, 72, color, 8)
+    c.rect(28, 36, 38, 54, DARK, 2)
+    c.rect(62, 36, 72, 54, DARK, 2)
+    c.rect(40, 12, 60, 22, color, 3)
+
+
+def desk(c, color=BLUE):                                     # người ngồi trước máy tính (lập trình viên / kế toán đang làm việc)
+    c.rect(4, 34, 66, 78, GRAY, 5)
+    c.rect(8, 38, 62, 70, PANEL2, 3)
+    c.rect(13, 44, 34, 48, color, 2)
+    c.rect(13, 53, 48, 57, GREEN, 2)
+    c.rect(13, 62, 40, 66, YELLOW, 2)
+    c.rect(30, 78, 40, 88, GRAY)
+    c.rect(14, 88, 56, 94, (225, 215, 190), 3)
+    c.rect(66, 66, 96, 100, (210, 110, 80), 8)
+    c.ell(70, 36, 92, 62, SKIN)
+    c.ell(70, 34, 92, 48, HAIR)
+    c.ell(72, 45, 80, 53, outline=DARK, w=1.2)
+    c.ell(82, 45, 90, 53, outline=DARK, w=1.2)
+
+
 ICONS = {"person": person, "worker": worker, "boss": boss, "people": people, "computer": computer, "laptop": laptop, "phone": phone,
          "server": server, "database": database, "cloud": cloud, "document": document, "invoice": invoice, "folder": folder, "stamp": stamp,
          "calculator": calculator, "coins": coins, "banknote": banknote, "safe": safe, "building": building, "shield": shield, "lock": lock,
          "key": key, "gear": gear, "clock": clock, "calendar": calendar, "bell": bell, "check": check, "cross": cross, "warning": warning,
          "magnifier": magnifier, "chart_bars": chart_bars, "chart_line": chart_line, "pie": pie, "gauge": gauge, "rocket": rocket, "bug": bug,
          "trash": trash, "box": box, "chip": chip, "terminal": terminal, "bulb": bulb, "question": question, "brick": brick, "gate": gate,
-         "truck": truck, "star": star, "mail": mail, "cart": cart, "percent": percent}
+         "truck": truck, "star": star, "mail": mail, "cart": cart, "percent": percent, "robot": robot, "desk": desk}
 DESCRIPTIONS = {
     "person": "người / kế toán / người dùng (đeo kính)", "worker": "nhân viên kiểm tra / cơ quan thuế (mũ bảo hộ)", "boss": "sếp / khách hàng / chủ doanh nghiệp",
     "people": "nhóm người / nhân viên", "computer": "máy tính để bàn", "laptop": "laptop", "phone": "điện thoại", "server": "máy chủ", "database": "cơ sở dữ liệu / kho dữ liệu",
@@ -470,7 +496,8 @@ DESCRIPTIONS = {
     "magnifier": "kiểm tra / tra cứu", "chart_bars": "biểu đồ cột / số liệu", "chart_line": "tăng trưởng / xu hướng", "pie": "tỷ lệ / cơ cấu", "gauge": "tốc độ / hiệu suất",
     "rocket": "nhanh / khởi động", "bug": "lỗi / sai sót", "trash": "rác / xóa / loại bỏ", "box": "gói hàng / dữ liệu / một mục", "chip": "bộ xử lý / máy tính",
     "terminal": "phần mềm / mã lệnh", "bulb": "ý tưởng / mẹo", "question": "câu hỏi / thắc mắc", "brick": "tường chặn / rào cản", "gate": "cổng kiểm tra / chốt chặn",
-    "truck": "vận chuyển / giao hàng", "star": "nổi bật / ưu tiên", "mail": "thư / email", "cart": "mua hàng / giỏ hàng", "percent": "thuế suất / phần trăm / giảm giá"}
+    "truck": "vận chuyển / giao hàng", "star": "nổi bật / ưu tiên", "mail": "thư / email", "cart": "mua hàng / giỏ hàng", "percent": "thuế suất / phần trăm / giảm giá", "robot": "trợ lý AI / chương trình tự động (AI agent)",
+    "desk": "người đang ngồi làm việc trước máy tính"}
 
 _cache = {}
 

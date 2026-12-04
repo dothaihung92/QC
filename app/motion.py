@@ -28,6 +28,7 @@ LAYOUTS = {
     "grid": "Dãy ô số / ô dữ liệu (cells = ['7','42',...]; highlight = [chỉ số ô nổi bật]; nodes[0] = nhãn/biểu tượng đầu dãy, tùy chọn)",
     "compare": "Hai thanh so sánh (nodes: 2; values = [số 0-100, số 0-100]; unit)",
     "stack": "Các lớp xếp chồng (nodes: 2–5, từ trên xuống; highlight = [chỉ số lớp nổi bật])",
+    "graph": "SƠ ĐỒ nút nối bằng đường cong mảnh như bản vẽ kiến trúc (nodes: 3–6; links = [{\"from\":0,\"to\":1,\"kind\":\"flow|talk|bad\"}]; kind bad = đường bị cản, hiện các dấu ✗) — ƯU TIÊN dùng khi giải thích quan hệ giữa nhiều thứ",
 }
 ALIASES = {"tax": "percent", "money": "coins", "user": "person", "company": "building", "bank": "building", "file": "document", "doc": "document",
            "report": "chart_bars", "graph": "chart_line", "time": "clock", "deadline": "clock", "security": "shield", "software": "terminal",
@@ -35,8 +36,8 @@ ALIASES = {"tax": "percent", "money": "coins", "user": "person", "company": "bui
            "customer": "boss", "client": "boss", "staff": "people", "team": "people", "office": "building", "tax_office": "building", "idea": "bulb",
            "email": "mail", "speed": "gauge", "fast": "rocket", "delete": "trash", "search": "magnifier", "approve": "stamp", "inspector": "worker",
            "accountant": "person", "cash": "banknote", "invoice_paper": "invoice", "data": "database", "pc": "computer"}
-MAX_NODES = {"title": 1, "pair": 2, "flow": 5, "balance": 2, "gate": 4, "hub": 6, "grid": 1, "compare": 2, "stack": 5}
-MIN_NODES = {"title": 1, "pair": 2, "flow": 2, "balance": 2, "gate": 2, "hub": 2, "grid": 0, "compare": 2, "stack": 2}
+MAX_NODES = {"title": 1, "pair": 2, "flow": 5, "balance": 2, "gate": 4, "hub": 6, "grid": 1, "compare": 2, "stack": 5, "graph": 6}
+MIN_NODES = {"title": 1, "pair": 2, "flow": 2, "balance": 2, "gate": 2, "hub": 2, "grid": 0, "compare": 2, "stack": 2, "graph": 3}
 
 PROMPT = """Bạn là biên tập viên video HOẠT HỌA GIẢI THÍCH (kiểu kênh giải thích công nghệ trên YouTube: nền tối, nhân vật và biểu tượng phẳng, mỗi cảnh MỘT hình ẩn dụ đơn giản)
 cho một công ty dịch vụ kế toán - thuế ở Việt Nam. Nhiệm vụ: biến nội dung dưới đây thành clip khoảng {seconds} giây, gồm đúng {n} cảnh, ĐƠN GIẢN – DỄ HIỂU cho người không chuyên.
@@ -54,6 +55,7 @@ HÌNH CHO TỪNG CẢNH (phần mềm sẽ tự vẽ theo mô tả của bạn):
 - "callout": cụm từ KHÓA lớn ≤ 4 từ hiện nổi bật ở cuối khung khi đọc tới ý chính (vd "Giảm 30% thuế", "Nộp trước 31/3"), để "" nếu không cần.
 - Tuỳ bố cục thêm: "token" (biểu tượng vật di chuyển, vd "invoice"), "heavy" (left/right/equal), "verdicts" (["ok","bad",...] cùng số với nodes), "checker" (biểu tượng người kiểm tra ở cổng, vd "worker"),
   "cells" (các ô số, tối đa 9), "highlight" (chỉ số bắt đầu từ 0), "values" (hai số 0–100) và "unit" (vd "%").
+- Với "graph": "links" liệt kê các đường nối (chỉ số node bắt đầu từ 0): "flow" = dữ liệu/việc chảy từ A sang B, "talk" = trao đổi/ra lệnh, "bad" = đường bị cản trở/lỗi (hiện dấu ✗). Bắt đầu từ node trung tâm hoặc nhân vật; mỗi node mới hiện ra thì đường nối nó cũng vẽ ra theo. Nhãn node chỉ MỘT-HAI chữ (như "Rust", "AI agent", "An toàn").
 - "title": nhãn nhỏ ở đầu cảnh (tối đa 4 từ) hoặc "".
 - "steps": chia lời đọc thành 2–4 đoạn liên tiếp; mỗi đoạn {{"say": "đoạn lời đọc (cắt nguyên văn từ narration, theo thứ tự)", "show": [chỉ số nodes bắt đầu từ 0 sẽ HIỆN RA khi đọc tới đoạn đó]}}. Mọi node phải xuất hiện trong một đoạn.
 - Nhãn ngắn, KHÔNG chép nguyên câu; đúng tiếng Việt có dấu.
@@ -114,6 +116,16 @@ def clean_motion(raw: dict) -> dict:
     while len(out["values"]) < 2:
         out["values"].append(60)
     out["unit"] = str(raw.get("unit", ""))[:4]
+    links = []
+    for lk in raw.get("links") or []:
+        if isinstance(lk, dict) and str(lk.get("from", "")).lstrip("-").isdigit() and str(lk.get("to", "")).lstrip("-").isdigit():
+            a, b = int(lk["from"]), int(lk["to"])
+            if 0 <= a < n and 0 <= b < n and a != b:
+                kind = str(lk.get("kind", "flow")).lower()
+                links.append({"from": a, "to": b, "kind": kind if kind in ("flow", "talk", "bad") else "flow"})
+    if layout == "graph" and not links:                       # AI không nêu đường nối: nối dây chuyền, rồi nối trung tâm
+        links = [{"from": k, "to": k + 1, "kind": "flow"} for k in range(n - 1)]
+    out["links"] = links[:9]
     steps = []
     for st in raw.get("steps") or []:
         if isinstance(st, dict) and str(st.get("say", "")).strip():
@@ -324,6 +336,62 @@ def _flow_arrow(a, b, t_in, color=MI.LINE, w=5, head=16, z=-1):
     return Item(None, 0, 0, t_in, render=r, z=z)
 
 
+LINK_COLORS = {"flow": MI.ORANGE, "talk": MI.BLUE, "bad": MI.BLUE}
+
+
+def _link(a, b, t_in, kind="flow", bend=0.18, w=3, z=-1, sign=1):
+    """Đường cong mảnh nối a → b (vẽ dần ra từ a); trên đường có chấm chạy (flow/talk) hoặc các dấu ✗ đỏ hiện lần lượt (bad)."""
+    (x0, y0), (x1, y1) = a, b
+    ln = math.hypot(x1 - x0, y1 - y0) or 1.0
+    cx, cy = (x0 + x1) / 2 - (y1 - y0) / ln * ln * bend * sign, (y0 + y1) / 2 + (x1 - x0) / ln * ln * bend * sign
+    pts = [((1 - u) ** 2 * x0 + 2 * (1 - u) * u * cx + u * u * x1, (1 - u) ** 2 * y0 + 2 * (1 - u) * u * cy + u * u * y1) for u in [i / 40 for i in range(41)]]
+    pad = 18
+    bx0, by0 = int(min(p[0] for p in pts) - pad), int(min(p[1] for p in pts) - pad)
+    bw, bh = int(max(p[0] for p in pts) + pad) - bx0, int(max(p[1] for p in pts) + pad) - by0
+    col = LINK_COLORS.get(kind, MI.ORANGE)
+
+    def at(u):
+        k = u * 40
+        i = min(39, int(k))
+        f = k - i
+        return lerp(pts[i][0], pts[i + 1][0], f) - bx0, lerp(pts[i][1], pts[i + 1][1], f) - by0
+
+    def r(t):
+        g = ease((t - t_in) / 0.8)
+        big = Image.new("RGBA", (bw * 2, bh * 2), (0, 0, 0, 0))
+        d = ImageDraw.Draw(big)
+        m = max(2, int(41 * g))
+        d.line([((x - bx0) * 2, (y - by0) * 2) for x, y in pts[:m]], fill=col + (235,), width=w * 2, joint="curve")
+        im = big.resize((bw, bh), Image.LANCZOS)
+        d = ImageDraw.Draw(im)
+        if g >= 1.0:
+            tt = t - t_in - 0.8
+            if kind == "bad":
+                for j, u in enumerate((0.28, 0.5, 0.72)):
+                    s_ = back((tt - j * 0.3) / 0.35)
+                    if tt < j * 0.3:
+                        continue
+                    x, y = at(u)
+                    h = 8 * max(0.2, min(1.2, s_))
+                    d.rounded_rectangle((x - h, y - h, x + h, y + h), radius=3, fill=MI.DARK + (255,), outline=MI.RED + (255,), width=2)
+                    d.line([(x - h * 0.5, y - h * 0.5), (x + h * 0.5, y + h * 0.5)], fill=MI.RED + (255,), width=2)
+                    d.line([(x - h * 0.5, y + h * 0.5), (x + h * 0.5, y - h * 0.5)], fill=MI.RED + (255,), width=2)
+            else:
+                for off in (0.0, 0.5):
+                    u = ((tt / 2.2) + off) % 1.0
+                    x, y = at(u)
+                    d.ellipse((x - 5, y - 5, x + 5, y + 5), fill=MI.YELLOW + (int(255 * min(1.0, u * 6, (1 - u) * 6)),))
+        return im, bx0 + bw / 2, by0 + bh / 2
+    return Item(None, 0, 0, t_in, render=r, z=z)
+
+
+def _edge(a, b, off):
+    """Hai đầu đường nối lùi vào `off` px khỏi tâm hai biểu tượng (không chui vào hình)."""
+    ln = math.hypot(b[0] - a[0], b[1] - a[1]) or 1.0
+    ux, uy = (b[0] - a[0]) / ln, (b[1] - a[1]) / ln
+    return (a[0] + ux * off, a[1] + uy * off), (b[0] - ux * off, b[1] - uy * off)
+
+
 def _panel(ctx: Ctx, box, t_in=0.05):
     """Thẻ nền bo góc (như khung giao diện) đặt sau nội dung chính của cảnh."""
     x0, y0, x1, y1 = box
@@ -393,7 +461,7 @@ def L_pair(ctx, m, rt, dur):
     off = sz * 0.75
     a = (pos[0][0] + (off if ctx.land else 0), pos[0][1] + (0 if ctx.land else off))
     b = (pos[1][0] - (off if ctx.land else 0), pos[1][1] - (0 if ctx.land else off))
-    items.append(_flow_arrow(a, b, rt[1] - 0.2))
+    items.append(_link(a, b, rt[1] - 0.2, "flow", 0.12))
     tok = MI.icon(m["token"], int(sz * 0.5))
     t0 = rt[1] + 0.1
 
@@ -421,7 +489,7 @@ def L_flow(ctx, m, rt, dur):
     for k in range(1, n):
         a = (pos[k - 1][0] + ux * d, pos[k - 1][1] + uy * d)
         b = (pos[k][0] - ux * d, pos[k][1] - uy * d)
-        items.append(_flow_arrow(a, b, rt[k] - 0.15))
+        items.append(_link(a, b, rt[k] - 0.15, "flow", 0.16 if k % 2 else -0.16))
     tok = MI.icon(m["token"], int(sz * 0.45))
     lift = sz * 0.68
 
@@ -576,14 +644,7 @@ def L_hub(ctx, m, rt, dur):
         ln = math.hypot(ux, uy) or 1
         a = (cx + ux / ln * d0, cy + uy / ln * d0)
         b = (sx - ux / ln * sz * 0.78, sy - uy / ln * sz * 0.78)
-        items.append(_flow_arrow(a, b, t0 - 0.2, w=4, head=12, z=0))
-        pulse = Image.new("RGBA", (22, 22), (0, 0, 0, 0))
-        ImageDraw.Draw(pulse).ellipse((0, 0, 21, 21), fill=MI.TEAL + (255,))
-
-        def pr(t, a=a, b=b, t0=t0, pulse=pulse):
-            ph = ((t - t0 - 0.3) % 1.5) / 1.5
-            return pulse, lerp(a[0], b[0], ph), lerp(a[1], b[1], ph)
-        items.append(Item(None, 0, 0, t0 + 0.3, render=pr, z=2))
+        items.append(_link(a, b, t0 - 0.2, "flow" if k % 2 == 0 else "talk", 0.14 if k % 2 else -0.14, z=0))
     sizes = [big] + [sz] * n
     for k, nd in enumerate(nodes):                         # bóng thoại: nửa trên → phía trên nhân vật; nửa dưới → bên cạnh (không đè nhãn trung tâm)
         if not nd.get("note"):
@@ -722,13 +783,35 @@ def L_stack(ctx, m, rt, dur):
     return items
 
 
-BUILD = {"title": L_title, "pair": L_pair, "flow": L_flow, "balance": L_balance, "gate": L_gate, "hub": L_hub, "grid": L_grid, "compare": L_compare, "stack": L_stack}
-PANELED = {"flow", "hub", "pair", "compare", "stack", "grid"}
+def L_graph(ctx, m, rt, dur):
+    """Sơ đồ nút – đường cong mảnh (như bản vẽ kiến trúc): nhân vật / vật ở các điểm so le, đường nối vẽ dần khi cả hai đầu đã hiện."""
+    nodes, n = m["nodes"], len(m["nodes"])
+    if ctx.land:
+        xs = [ctx.W * (0.13 + 0.74 * k / max(1, n - 1)) for k in range(n)]
+        pos = [(xs[k], ctx.H * (0.30 if k % 2 == 0 else 0.68)) for k in range(n)]
+        sz = int(ctx.isz * (0.78 if n <= 4 else 0.64))
+    else:
+        ys = [ctx.H * (0.13 + 0.62 * k / max(1, n - 1)) for k in range(n)]
+        pos = [(ctx.W * (0.27 if k % 2 == 0 else 0.73), ys[k]) for k in range(n)]
+        sz = int(ctx.isz * (0.82 if n <= 4 else 0.66))
+    items = [Item(_labeled(ctx, nd, sz, 0.036), pos[k][0], pos[k][1], rt[k], fx="pop", z=2, bob=3, phase=k * 1.3) for k, nd in enumerate(nodes)]
+    for j, lk in enumerate(m["links"]):
+        a, b = lk["from"], lk["to"]
+        anchor = [(x, y - sz * 0.1) for x, y in pos]                # tâm biểu tượng (nhãn nằm bên dưới)
+        p0, p1 = _edge(anchor[a], anchor[b], sz * 0.55)
+        items.append(_link(p0, p1, max(rt[a], rt[b]) - 0.05, lk["kind"], 0.2 if j % 2 == 0 else -0.2, z=0, sign=1))
+    _notes(items, ctx, nodes, pos, sz, rt)
+    return items
+
+
+BUILD = {"title": L_title, "pair": L_pair, "flow": L_flow, "balance": L_balance, "gate": L_gate, "hub": L_hub, "grid": L_grid, "compare": L_compare, "stack": L_stack, "graph": L_graph}
+PANELED = {"stack", "grid"}               # chỉ khung giao diện dạng danh sách mới có thẻ nền; còn lại để thoáng như clip mẫu
 
 
 def callout_items(ctx: Ctx, text: str, t_in: float) -> list:
     """Cụm từ khóa lớn ở cuối khung: chữ bật ra + thanh gạch chân quét ngang."""
-    img = ctx.text(text.upper(), 0.075, MI.WHITE, maxw=int(ctx.W * 0.86), black=True)
+    q = text.rstrip().endswith("?")
+    img = ctx.text(text if q else text.upper(), 0.075, MI.YELLOW if q else MI.WHITE, maxw=int(ctx.W * 0.86), black=True)
     y = ctx.H * (0.88 if ctx.land else 0.9)
     bar_w = img.width + 40
 
@@ -787,7 +870,7 @@ def make_bg(size) -> Image.Image:
         for x in range(0, bw, step):
             d.ellipse((x - 1, y - 1, x + 1, y + 1), fill=(36, 44, 56))
     for cx, cy, r, col in ((bw * 0.2, bh * 0.25, min(W, H) * 0.5, MI.TEAL), (bw * 0.82, bh * 0.78, min(W, H) * 0.55, MI.ORANGE)):
-        g = ImageOps.invert(Image.radial_gradient("L")).resize((int(r * 2), int(r * 2))).point(lambda v: int(v * 0.14))
+        g = ImageOps.invert(Image.radial_gradient("L")).resize((int(r * 2), int(r * 2))).point(lambda v: int(max(0, v - 80) * 0.14 * 255 / 175))        # cắt phần đuôi để vầng sáng tròn, không lộ viền vuông
         im.paste(Image.new("RGB", g.size, col), (int(cx - r), int(cy - r)), g)
     return im
 
@@ -815,9 +898,12 @@ def scene_frames(work: Path, i: int, size, dur: float, items: list, title_img, v
             if title_img is not None:
                 draw_items(fr, [Item(title_img, W / 2, H * 0.075, 0.1)], t, exit_k)
             draw_items(fr, items, t, exit_k)
-            z = 1.0 + 0.05 * (t / max(dur, 0.1))                   # camera đẩy vào chậm suốt cảnh
+            u_ = t / max(dur, 0.1)
+            z = 1.0 + 0.09 * ease(u_)                             # camera đẩy vào + lia nhẹ qua lại suốt cảnh (như quay trên bàn vẽ lớn)
             cw, ch = W / z, H / z
-            fr = fr.crop((int((W - cw) / 2), int((H - ch) / 2), int((W + cw) / 2), int((H + ch) / 2))).resize((W, H), Image.BILINEAR)
+            px_, py_ = math.sin(u_ * 3.1 + seed) * (W - cw) * 0.5, math.cos(u_ * 2.3 + seed) * (H - ch) * 0.5
+            x0_, y0_ = (W - cw) / 2 + px_, (H - ch) / 2 + py_
+            fr = fr.crop((int(x0_), int(y0_), int(x0_ + cw), int(y0_ + ch))).resize((W, H), Image.BILINEAR)
             p.stdin.write(fr.tobytes())
         p.stdin.close()
     except BrokenPipeError:
