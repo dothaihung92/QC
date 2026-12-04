@@ -49,7 +49,9 @@ LỜI ĐỌC ("narration"):
 HÌNH CHO TỪNG CẢNH (phần mềm sẽ tự vẽ theo mô tả của bạn):
 - "layout": chọn 1 trong các bố cục sau (đổi bố cục giữa các cảnh, đừng lặp liên tục):
 {layouts}
-- "nodes": danh sách [{{"icon": "...", "label": "tối đa 3 từ tiếng Việt"}}] — "icon" CHỈ được lấy trong danh sách biểu tượng dưới đây.
+- "nodes": danh sách [{{"icon": "...", "label": "tối đa 3 từ tiếng Việt", "note": "câu nói ngắn của nhân vật (tùy chọn)"}}] — "icon" CHỈ được lấy trong danh sách biểu tượng dưới đây.
+  Cảnh phải PHONG PHÚ, sinh động: phần lớn cảnh dùng 3–5 nodes; với nhân vật (person, worker, boss, people) hãy thêm "note" là câu nói ngắn ≤ 6 từ hiện trong bóng thoại (vd "Mình cần hoàn thuế!", "Thiếu mã số thuế!"); dùng đủ loại bố cục, KHÔNG lặp một bố cục quá 2 cảnh liên tiếp.
+- "callout": cụm từ KHÓA lớn ≤ 4 từ hiện nổi bật ở cuối khung khi đọc tới ý chính (vd "Giảm 30% thuế", "Nộp trước 31/3"), để "" nếu không cần.
 - Tuỳ bố cục thêm: "token" (biểu tượng vật di chuyển, vd "invoice"), "heavy" (left/right/equal), "verdicts" (["ok","bad",...] cùng số với nodes), "checker" (biểu tượng người kiểm tra ở cổng, vd "worker"),
   "cells" (các ô số, tối đa 9), "highlight" (chỉ số bắt đầu từ 0), "values" (hai số 0–100) và "unit" (vd "%").
 - "title": nhãn nhỏ ở đầu cảnh (tối đa 4 từ) hoặc "".
@@ -85,7 +87,7 @@ def clean_motion(raw: dict) -> dict:
             nd = {"icon": nd, "label": ""}
         if isinstance(nd, dict):
             nodes.append({"icon": _icon(nd.get("icon")), "label": str(nd.get("label", "")).strip()[:30],
-                          "color": nd.get("color") if nd.get("color") in MI.COLORS else ""})
+                          "color": nd.get("color") if nd.get("color") in MI.COLORS else "", "note": str(nd.get("note", "")).strip()[:30]})
     if layout not in LAYOUTS:
         layout = "flow" if len(nodes) >= 3 else "pair" if len(nodes) == 2 else "title"
     nodes = nodes[:MAX_NODES[layout]]
@@ -93,11 +95,12 @@ def clean_motion(raw: dict) -> dict:
         layout = "title" if len(nodes) <= 1 else "pair"
         nodes = nodes[:MAX_NODES[layout]]
     if not nodes and layout != "grid":
-        nodes = [{"icon": "bulb", "label": "", "color": ""}]
+        nodes = [{"icon": "bulb", "label": "", "color": "", "note": ""}]
     n = len(nodes)
     out = {"layout": layout, "nodes": nodes, "title": str(raw.get("title", "")).strip()[:40], "token": _icon(raw.get("token") or "document"),
            "checker": _icon(raw.get("checker") or "worker"),
-           "heavy": raw.get("heavy") if raw.get("heavy") in ("left", "right", "equal") else "left"}
+           "heavy": raw.get("heavy") if raw.get("heavy") in ("left", "right", "equal") else "left",
+           "callout": str(raw.get("callout", "")).strip()[:28]}
     v = raw.get("verdicts") or []
     out["verdicts"] = [("bad" if str(x).lower() in ("bad", "no", "false", "0", "sai") else "ok") for x in v][:n]
     while len(out["verdicts"]) < n:
@@ -169,6 +172,13 @@ def ease(x: float) -> float:
     return 1 - (1 - x) ** 3
 
 
+def back(x: float) -> float:
+    """Ease có nảy nhẹ khi tới đích (cảm giác 'bật ra')."""
+    x = max(0.0, min(1.0, x))
+    c1 = 1.70158
+    return 1 + (c1 + 1) * (x - 1) ** 3 + c1 * (x - 1) ** 2
+
+
 def lerp(a, b, k):
     return a + (b - a) * k
 
@@ -178,16 +188,16 @@ class Ctx:
         self.W, self.H = size
         self.land = self.W >= self.H
         self.u = min(self.W, self.H)
-        self.isz = int(self.u * 0.235)                         # cỡ biểu tượng chuẩn
+        self.isz = int(self.u * 0.3)                         # cỡ biểu tượng chuẩn (to, dễ nhìn)
 
     def font(self, k: float, black=False):
         return V._font(max(10, int(self.u * k)), bold=True, black=black)
 
-    def text(self, text: str, k: float = 0.04, color=MI.WHITE, maxw=None, black=False, align="center"):
+    def text(self, text: str, k: float = 0.045, color=MI.WHITE, maxw=None, black=False, align="center"):
         """Ảnh chữ (RGBA), tự xuống dòng theo bề rộng tối đa."""
         f = self.font(k, black)
         d = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
-        maxw = maxw or int(self.u * 0.42)
+        maxw = maxw or int(self.u * 0.5)
         lines = V._wrap(d, text, f, maxw) or [""]
         lh = int(f.size * 1.25)
         w = max(int(d.textlength(ln, font=f)) for ln in lines) + 6
@@ -200,20 +210,21 @@ class Ctx:
 
 
 class Item:
-    """Một phần tử của cảnh: ảnh tĩnh hiện dần từ t_in, hoặc render(t) → (ảnh, cx, cy) | None cho phần tử chuyển động."""
-    def __init__(self, img=None, x=0, y=0, t_in=0.0, render=None, fx="fade", z=0):
-        self.img, self.x, self.y, self.t_in, self.render, self.fx, self.z = img, x, y, t_in, render, fx, z
+    """Phần tử của cảnh: ảnh tĩnh hiện dần từ t_in (bật ra / trượt lên) rồi nhấp nhô nhẹ (bob); hoặc render(t) → (ảnh, cx, cy) | None cho phần tử chuyển động."""
+    def __init__(self, img=None, x=0, y=0, t_in=0.0, render=None, fx="fade", z=0, bob=0.0, phase=0.0):
+        self.img, self.x, self.y, self.t_in, self.render, self.fx, self.z, self.bob, self.phase = img, x, y, t_in, render, fx, z, bob, phase
 
 
 def _fade(img: Image.Image, a: float) -> Image.Image:
     if a >= 0.999:
         return img
     out = img.copy()
-    out.putalpha(img.getchannel("A").point(lambda v: int(v * a)))
+    out.putalpha(img.getchannel("A").point(lambda v: int(v * max(0.0, a))))
     return out
 
 
-def draw_items(base: Image.Image, items: list, t: float):
+def draw_items(base: Image.Image, items: list, t: float, exit_k: float = 0.0):
+    """Vẽ mọi phần tử tại thời điểm t. exit_k (0..1): đang chuyển cảnh — phần tử trượt lên và mờ dần."""
     for it in sorted(items, key=lambda i: i.z):
         if t < it.t_in:
             continue
@@ -223,32 +234,64 @@ def draw_items(base: Image.Image, items: list, t: float):
                 continue
             img, cx, cy = r
         else:
-            k = ease((t - it.t_in) / 0.38)
+            k = (t - it.t_in) / 0.45
             img, cx, cy = it.img, it.x, it.y
             if k < 1.0:
                 if it.fx == "pop":
-                    s = 0.55 + 0.45 * k + 0.12 * math.sin(k * math.pi)
+                    s = max(0.05, 0.35 + 0.65 * back(k))
                     img = img.resize((max(1, int(img.width * s)), max(1, int(img.height * s))), Image.BILINEAR)
+                    img = _fade(img, ease(k * 1.6))
                 else:
-                    cy = cy + (1 - k) * 16
-                img = _fade(img, k)
+                    cy = cy + (1 - ease(k)) * 22
+                    img = _fade(img, ease(k))
+            elif it.bob:
+                cy += it.bob * math.sin((t - it.t_in) * 2.4 + it.phase)
+        if exit_k > 0:
+            img = _fade(img, 1 - exit_k)
+            cy -= exit_k * 28
         base.paste(img, (int(cx - img.width / 2), int(cy - img.height / 2)), img)
 
 
-def _labeled(ctx: Ctx, nd: dict, size: int, label_k=0.036):
+def _labeled(ctx: Ctx, nd: dict, size: int, label_k=0.042):
     """Biểu tượng + nhãn bên dưới thành một ảnh."""
     ic = MI.icon(nd["icon"], size, MI.COLORS.get(nd.get("color")) if nd.get("color") else None)
     if not nd.get("label"):
         return ic
-    tx = ctx.text(nd["label"], label_k, MI.WHITE, maxw=int(size * 1.9))
-    im = Image.new("RGBA", (max(size, tx.width), size + tx.height + 6), (0, 0, 0, 0))
+    tx = ctx.text(nd["label"], label_k, MI.WHITE, maxw=int(size * 2.0))
+    im = Image.new("RGBA", (max(size, tx.width), size + tx.height + 8), (0, 0, 0, 0))
     im.paste(ic, ((im.width - size) // 2, 0), ic)
-    im.paste(tx, ((im.width - tx.width) // 2, size + 6), tx)
+    im.paste(tx, ((im.width - tx.width) // 2, size + 8), tx)
     return im
 
 
-def _arrow(p0, p1, color=MI.LINE, w=4, dashed=False, head=14):
-    """Mũi tên từ p0 đến p1 → (ảnh RGBA, tâm x, tâm y)."""
+def _bubble(ctx: Ctx, text: str):
+    """Bóng thoại trắng có đuôi hướng xuống."""
+    f = ctx.font(0.038)
+    d = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    lines = V._wrap(d, text, f, int(ctx.u * 0.42)) or [""]
+    lh = int(f.size * 1.25)
+    tw = max(int(d.textlength(ln, font=f)) for ln in lines)
+    w, h = tw + 36, lh * len(lines) + 22
+    im = Image.new("RGBA", (w, h + 16), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((0, 0, w - 1, h), radius=int(h * 0.38), fill=MI.WHITE + (255,))
+    d.polygon([(w / 2 - 10, h - 1), (w / 2 + 10, h - 1), (w / 2, h + 15)], fill=MI.WHITE + (255,))
+    for i, ln in enumerate(lines):
+        d.text((w / 2, 11 + i * lh + lh / 2), ln, font=f, fill=MI.DARK + (255,), anchor="mm")
+    return im
+
+
+def _notes(items, ctx, nodes, pos, sizes, rt):
+    """Bóng thoại của các nhân vật có 'note' (hiện sau khi nhân vật xuất hiện)."""
+    for k, nd in enumerate(nodes):
+        if nd.get("note") and k < len(pos):
+            b = _bubble(ctx, nd["note"])
+            sz = sizes[k] if isinstance(sizes, list) else sizes
+            items.append(Item(b, pos[k][0], pos[k][1] - sz * 0.5 - b.height / 2 - 6, rt[k] + 0.5, fx="pop", z=5, bob=2.5, phase=k))
+
+
+def _arrow(p0, p1, color=MI.LINE, w=5, dashed=False, head=16, phase=0.0):
+    """Mũi tên từ p0 đến p1 (nét đứt chạy theo phase) → (ảnh RGBA, tâm x, tâm y)."""
     x0, y0, x1, y1 = p0[0], p0[1], p1[0], p1[1]
     pad = head + w + 2
     bx0, by0 = min(x0, x1) - pad, min(y0, y1) - pad
@@ -259,16 +302,36 @@ def _arrow(p0, p1, color=MI.LINE, w=4, dashed=False, head=14):
     ux, uy = (x1 - x0) / ln, (y1 - y0) / ln
     ex, ey = x1 - ux * head * 0.6, y1 - uy * head * 0.6
     if dashed:
-        n = int(ln // 14)
-        for k in range(n):
-            a = (k * 14, k * 14 + 8)
-            d.line([(x0 - bx0 + ux * a[0], y0 - by0 + uy * a[0]), (x0 - bx0 + ux * a[1], y0 - by0 + uy * a[1])], fill=color + (255,), width=w)
+        s = -(phase % 18)
+        while s < ln - head:
+            a0, a1 = max(0.0, s), min(ln - head * 0.6, s + 10)
+            if a1 > a0:
+                d.line([(x0 - bx0 + ux * a0, y0 - by0 + uy * a0), (x0 - bx0 + ux * a1, y0 - by0 + uy * a1)], fill=color + (255,), width=w)
+            s += 18
     else:
         d.line([(x0 - bx0, y0 - by0), (ex - bx0, ey - by0)], fill=color + (255,), width=w)
     px, py = -uy, ux
     d.polygon([(x1 - bx0, y1 - by0), (x1 - ux * head - px * head * 0.55 - bx0, y1 - uy * head - py * head * 0.55 - by0),
                (x1 - ux * head + px * head * 0.55 - bx0, y1 - uy * head + py * head * 0.55 - by0)], fill=color + (255,))
     return im, bx0 + im.width / 2, by0 + im.height / 2
+
+
+def _flow_arrow(a, b, t_in, color=MI.LINE, w=5, head=16, z=-1):
+    """Mũi tên nét đứt có các đoạn CHẠY dọc theo đường (cảm giác dòng chảy)."""
+    def r(t):
+        im, cx, cy = _arrow(a, b, color, w, dashed=True, head=head, phase=(t - t_in) * 26)
+        return _fade(im, ease((t - t_in) / 0.4)), cx, cy
+    return Item(None, 0, 0, t_in, render=r, z=z)
+
+
+def _panel(ctx: Ctx, box, t_in=0.05):
+    """Thẻ nền bo góc (như khung giao diện) đặt sau nội dung chính của cảnh."""
+    x0, y0, x1, y1 = box
+    w, h = int(x1 - x0), int(y1 - y0)
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((0, 0, w - 1, h - 1), radius=int(ctx.u * 0.045), fill=MI.PANEL + (140,), outline=MI.LINE + (70,), width=2)
+    return Item(im, (x0 + x1) / 2, (y0 + y1) / 2, t_in, fx="pop", z=-6)
 
 
 def _axis(ctx: Ctx, n: int):
@@ -283,96 +346,135 @@ def _axis(ctx: Ctx, n: int):
 
 
 def _isize(ctx: Ctx, n: int) -> int:
-    return int(ctx.isz * (1.0 if n <= 3 else 0.85 if n == 4 else 0.74)) if ctx.land else int(ctx.isz * (0.95 if n <= 3 else 0.8))
+    if ctx.land:
+        return int(ctx.isz * (1.0 if n <= 3 else 0.82 if n == 4 else 0.68))
+    return int(ctx.isz * (0.95 if n <= 3 else 0.78))
+
+
+def _poly_pos(pts, u):
+    """Điểm ở vị trí u (0..1) dọc đường gấp khúc pts."""
+    n = len(pts) - 1
+    u = max(0.0, min(1.0, u)) * n
+    k = min(n - 1, int(u))
+    f = u - k
+    return lerp(pts[k][0], pts[k + 1][0], f), lerp(pts[k][1], pts[k + 1][1], f)
 
 
 # ---- bố cục -----------------------------------------------------------------------------------------
 
 def L_title(ctx, m, rt, dur):
     nd = m["nodes"][0]
-    ic = MI.icon(nd["icon"], int(ctx.isz * 1.6), MI.COLORS.get(nd.get("color")) if nd.get("color") else None)
-    items = [Item(ic, ctx.W / 2, ctx.H * 0.42, rt[0], fx="pop")]
+    big = int(ctx.isz * 1.5)
+    cx, cy = ctx.W / 2, ctx.H * 0.42
+    ic = MI.icon(nd["icon"], big, MI.COLORS.get(nd.get("color")) if nd.get("color") else None)
+    items = [Item(ic, cx, cy, rt[0], fx="pop", z=2, bob=5)]
+    R = big * 0.95
+
+    def rings(t):
+        im = Image.new("RGBA", (int(R * 2.4), int(R * 2.4)), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        for k in range(3):
+            ph = ((t - rt[0] + k * 0.9) % 2.7) / 2.7
+            r = R * lerp(0.55, 1.15, ph)
+            col = MI.TEAL + (int(110 * (1 - ph)),)
+            d.ellipse((im.width / 2 - r, im.height / 2 - r, im.width / 2 + r, im.height / 2 + r), outline=col, width=4)
+        return im, cx, cy
+    items.append(Item(None, 0, 0, rt[0], render=rings, z=0))
     if nd["label"]:
-        items.append(Item(ctx.text(nd["label"], 0.075, MI.WHITE, maxw=int(ctx.W * 0.8), black=True), ctx.W / 2, ctx.H * 0.7, rt[0] + 0.2))
+        items.append(Item(ctx.text(nd["label"], 0.085, MI.WHITE, maxw=int(ctx.W * 0.85), black=True), cx, ctx.H * 0.74, rt[0] + 0.25, z=2))
     return items
-
-
-def _move(img, pts, t0, t1):
-    """Vật chuyển động thẳng từ pts[0] đến pts[1] trong [t0, t1] (trước t0 đứng ở đầu, sau t1 đứng ở cuối)."""
-    def r(t):
-        k = ease((t - t0) / max(0.05, t1 - t0))
-        return img, lerp(pts[0][0], pts[1][0], k), lerp(pts[0][1], pts[1][1], k)
-    return r
 
 
 def L_pair(ctx, m, rt, dur):
     nodes = m["nodes"]
-    if ctx.land:
-        pos = [(ctx.W * 0.2, ctx.H * 0.48), (ctx.W * 0.8, ctx.H * 0.48)]
-    else:
-        pos = [(ctx.W * 0.5, ctx.H * 0.25), (ctx.W * 0.5, ctx.H * 0.75)]
-    sz = int(ctx.isz * 1.2)
-    items = [Item(_labeled(ctx, nd, sz), pos[k][0], pos[k][1], rt[k], fx="pop") for k, nd in enumerate(nodes)]
-    off = sz * 0.8
+    pos = [(ctx.W * 0.2, ctx.H * 0.52), (ctx.W * 0.8, ctx.H * 0.52)] if ctx.land else [(ctx.W * 0.5, ctx.H * 0.27), (ctx.W * 0.5, ctx.H * 0.74)]
+    sz = int(ctx.isz * 1.1)
+    items = [Item(_labeled(ctx, nd, sz), pos[k][0], pos[k][1], rt[k], fx="pop", z=2, bob=4, phase=k * 2) for k, nd in enumerate(nodes)]
+    off = sz * 0.75
     a = (pos[0][0] + (off if ctx.land else 0), pos[0][1] + (0 if ctx.land else off))
     b = (pos[1][0] - (off if ctx.land else 0), pos[1][1] - (0 if ctx.land else off))
-    im, cx, cy = _arrow(a, b, MI.LINE, 4, dashed=True)
-    items.append(Item(im, cx, cy, rt[1] - 0.2, z=-1))
+    items.append(_flow_arrow(a, b, rt[1] - 0.2))
     tok = MI.icon(m["token"], int(sz * 0.5))
     t0 = rt[1] + 0.1
-    items.append(Item(None, 0, 0, t0, render=_move(tok, (a, b), t0, min(dur - 0.3, t0 + 1.6)), z=2))
+
+    def stream(k):
+        def r(t):
+            u = ((t - t0 - k * 0.7) / 1.9)
+            if u < 0:
+                return None
+            u %= 1.0
+            e = ease(u)
+            return _fade(tok, min(1.0, u * 6, (1 - u) * 6)), lerp(a[0], b[0], e), lerp(a[1], b[1], e)
+        return r
+    for k in range(3):
+        items.append(Item(None, 0, 0, t0 + k * 0.7, render=stream(k), z=3))
+    _notes(items, ctx, nodes, pos, sz, rt)
     return items
 
 
 def L_flow(ctx, m, rt, dur):
     nodes, n = m["nodes"], len(m["nodes"])
     pos, sz = _axis(ctx, n), _isize(ctx, n)
-    items = [Item(_labeled(ctx, nd, sz), pos[k][0], pos[k][1], rt[k], fx="pop") for k, nd in enumerate(nodes)]
+    items = [Item(_labeled(ctx, nd, sz), pos[k][0], pos[k][1], rt[k], fx="pop", z=2, bob=3.5, phase=k * 1.3) for k, nd in enumerate(nodes)]
+    ux, uy = (1, 0) if ctx.land else (0, 1)
+    d = sz * 0.72
     for k in range(1, n):
-        d = sz * 0.75
-        ux, uy = (1, 0) if ctx.land else (0, 1)
-        a = (pos[k - 1][0] + ux * d, pos[k - 1][1] + uy * d - (0 if ctx.land else 0))
+        a = (pos[k - 1][0] + ux * d, pos[k - 1][1] + uy * d)
         b = (pos[k][0] - ux * d, pos[k][1] - uy * d)
-        im, cx, cy = _arrow(a, b, MI.LINE, 4)
-        items.append(Item(im, cx, cy, rt[k] - 0.15, z=-1))
-    tok = MI.icon(m["token"], int(sz * 0.42))
+        items.append(_flow_arrow(a, b, rt[k] - 0.15))
+    tok = MI.icon(m["token"], int(sz * 0.45))
+    lift = sz * 0.68
 
-    def tokrender(t):
-        if t < rt[0] + 0.3:
+    def first(t):                                             # vật đi từ bước này sang bước kế khi bước đó hiện ra
+        if t < rt[0] + 0.3 or t >= rt[-1] + 1.1:
             return None
         k = 0
         for j in range(1, n):
             if t >= rt[j]:
                 k = j
         if k == 0:
-            return tok, pos[0][0], pos[0][1] - sz * 0.62
+            return tok, pos[0][0], pos[0][1] - lift
         p = ease((t - rt[k]) / 0.7)
-        x = lerp(pos[k - 1][0], pos[k][0], p)
-        y = lerp(pos[k - 1][1], pos[k][1], p) - sz * 0.62
-        return tok, x, y
-    items.append(Item(None, 0, 0, rt[0] + 0.3, render=tokrender, z=2))
+        return tok, lerp(pos[k - 1][0], pos[k][0], p), lerp(pos[k - 1][1], pos[k][1], p) - lift
+    items.append(Item(None, 0, 0, rt[0] + 0.3, render=first, z=3))
+    path = [(x, y - lift) for x, y in pos]
+    t_loop = rt[-1] + 1.0
+    cyc = 1.3 * (n - 1)
+
+    def loop(off):
+        def r(t):
+            u = ((t - t_loop) / cyc + off) % 1.0
+            x, y = _poly_pos(path, u)
+            return _fade(tok, min(1.0, u * 8, (1 - u) * 8)), x, y
+        return r
+    for off in (0.0, 0.5):                                    # sau khi hiện đủ: các vật chạy liên tục dọc dây chuyền
+        items.append(Item(None, 0, 0, t_loop, render=loop(off), z=3))
+    _notes(items, ctx, nodes, pos, sz, rt)
     return items
 
 
 def L_balance(ctx, m, rt, dur):
-    cx, cy = ctx.W / 2, ctx.H * (0.36 if ctx.land else 0.4)
+    cx, cy = ctx.W / 2, ctx.H * (0.34 if ctx.land else 0.38)
     arm = ctx.W * (0.3 if ctx.land else 0.34)
-    sz = int(ctx.isz * (0.85 if ctx.land else 0.7))
+    sz = int(ctx.isz * (0.8 if ctx.land else 0.7))
     heavy = m["heavy"]
     final = {"left": 11.0, "right": -11.0, "equal": 0.0}[heavy]      # độ nghiêng cuối (dương = nghiêng xuống bên trái)
     t_tilt = max(rt) + 0.5
-    beam_w, beam_h = int(arm * 2 + 30), 14
+    beam_w, beam_h = int(arm * 2 + 30), 16
     beam = Image.new("RGBA", (beam_w, beam_h), (0, 0, 0, 0))
-    ImageDraw.Draw(beam).rounded_rectangle((0, 0, beam_w - 1, beam_h - 1), radius=7, fill=MI.LINE + (255,))
+    ImageDraw.Draw(beam).rounded_rectangle((0, 0, beam_w - 1, beam_h - 1), radius=8, fill=MI.LINE + (255,))
 
     def angle(t):
-        return lerp(0.0, final, ease((t - t_tilt) / 0.9)) if heavy != "equal" else 0.0
+        if heavy == "equal":
+            return 1.4 * math.sin(t * 1.6) * ease((t - t_tilt) / 0.6)
+        a = lerp(0.0, final, back((t - t_tilt) / 1.1))
+        return a + (1.2 * math.sin((t - t_tilt) * 1.9) * ease((t - t_tilt - 1.1) / 0.5) if t > t_tilt + 1.1 else 0.0)   # đòn cân đung đưa nhẹ sau khi nghiêng
     items = []
-    stand = Image.new("RGBA", (24, int(ctx.H * 0.5)), (0, 0, 0, 0))
-    ImageDraw.Draw(stand).polygon([(12, 0), (24, stand.height), (0, stand.height)], fill=MI.PANEL2 + (255,))
+    stand = Image.new("RGBA", (26, int(ctx.H * 0.5)), (0, 0, 0, 0))
+    ImageDraw.Draw(stand).polygon([(13, 0), (26, stand.height), (0, stand.height)], fill=MI.PANEL2 + (255,))
     items.append(Item(stand, cx, cy + stand.height / 2, 0.0, z=-2))
-    base = Image.new("RGBA", (int(arm * 0.9), 16), (0, 0, 0, 0))
-    ImageDraw.Draw(base).rounded_rectangle((0, 0, base.width - 1, 15), radius=8, fill=MI.PANEL2 + (255,))
+    base = Image.new("RGBA", (int(arm * 0.9), 18), (0, 0, 0, 0))
+    ImageDraw.Draw(base).rounded_rectangle((0, 0, base.width - 1, 17), radius=9, fill=MI.PANEL2 + (255,))
     items.append(Item(base, cx, cy + stand.height + 4, 0.0, z=-2))
     items.append(Item(None, 0, 0, 0.0, render=lambda t: (beam.rotate(angle(t), expand=True, resample=Image.BICUBIC), cx, cy), z=0))
     for k, nd in enumerate(m["nodes"][:2]):
@@ -384,10 +486,8 @@ def L_balance(ctx, m, rt, dur):
                 return None
             a = math.radians(angle(t))
             ex, ey = cx + sgn * arm * math.cos(a), cy - sgn * arm * math.sin(a)     # đầu đòn cân (góc dương: bên trái hạ xuống)
-            drop = ease((t - rt[k]) / 0.4)
-            ey2 = ey + 34 + sz * 0.5
-            img = _fade(pan, drop)
-            return img, ex, ey2 - (1 - drop) * 20
+            drop = ease((t - rt[k]) / 0.45)
+            return _fade(pan, drop), ex, ey + 40 + sz * 0.5 - (1 - drop) * 26
         items.append(Item(None, 0, 0, rt[k], render=pr, z=1))
 
         def string(t, sgn=sgn, k=k):
@@ -395,35 +495,34 @@ def L_balance(ctx, m, rt, dur):
                 return None
             a = math.radians(angle(t))
             ex, ey = cx + sgn * arm * math.cos(a), cy - sgn * arm * math.sin(a)
-            im = Image.new("RGBA", (8, 36), (0, 0, 0, 0))
-            ImageDraw.Draw(im).line([(4, 0), (4, 36)], fill=MI.LINE + (255,), width=3)
-            return im, ex, ey + 18
+            im = Image.new("RGBA", (8, 44), (0, 0, 0, 0))
+            ImageDraw.Draw(im).line([(4, 0), (4, 44)], fill=MI.LINE + (255,), width=3)
+            return im, ex, ey + 22
         items.append(Item(None, 0, 0, rt[k], render=string, z=0))
-    pv = MI.icon("gear", 34, None)
-    items.append(Item(pv, cx, cy, 0.0, z=3))
+    items.append(Item(MI.icon("gear", 38, None), cx, cy, 0.0, z=3))
     return items
 
 
 def L_gate(ctx, m, rt, dur):
     n = len(m["nodes"])
-    sz = int(ctx.isz * (0.6 if n >= 3 else 0.75))
-    gate_sz = int(ctx.isz * 1.35)
+    sz = int(ctx.isz * (0.55 if n >= 3 else 0.7))
+    gate_sz = int(ctx.isz * 1.15)
     if ctx.land:
-        gx, gy = ctx.W * 0.58, ctx.H * 0.5
-        start = lambda k: (ctx.W * 0.1, ctx.H * (0.52 + (k - (n - 1) / 2) * 0.23))        # noqa: E731
-        stop = lambda k: (gx - gate_sz * 0.75, start(k)[1])                              # noqa: E731
-        out = lambda k: (ctx.W * 0.9, start(k)[1])                                       # noqa: E731
+        gx, gy = ctx.W * 0.58, ctx.H * 0.52
+        start = lambda k: (ctx.W * 0.1, ctx.H * (0.52 + (k - (n - 1) / 2) * 0.24))        # noqa: E731
+        stop = lambda k: (gx - gate_sz * 0.8, start(k)[1])                                # noqa: E731
+        out = lambda k: (ctx.W * 0.9, start(k)[1])                                        # noqa: E731
     else:
         gx, gy = ctx.W * 0.5, ctx.H * 0.55
-        start = lambda k: (ctx.W * (0.5 + (k - (n - 1) / 2) * 0.27), ctx.H * 0.14)       # noqa: E731
-        stop = lambda k: (start(k)[0], gy - gate_sz * 0.8)                               # noqa: E731
-        out = lambda k: (start(k)[0], ctx.H * 0.92)                                      # noqa: E731
+        start = lambda k: (ctx.W * (0.5 + (k - (n - 1) / 2) * 0.27), ctx.H * 0.14)        # noqa: E731
+        stop = lambda k: (start(k)[0], gy - gate_sz * 0.85)                               # noqa: E731
+        out = lambda k: (start(k)[0], ctx.H * 0.92)                                       # noqa: E731
     items = [Item(MI.icon("gate", gate_sz), gx, gy, 0.0, fx="pop", z=0)]
-    ck = MI.icon(m["checker"], int(ctx.isz * 0.8))
-    items.append(Item(ck, gx + (0 if not ctx.land else 0), gy - gate_sz * 0.95 if ctx.land else gy + gate_sz * 0.9, 0.3, fx="pop"))
-    badge_ok, badge_bad = MI.icon("check", int(sz * 0.45)), MI.icon("cross", int(sz * 0.45))
+    ck = MI.icon(m["checker"], int(ctx.isz * 0.85))
+    items.append(Item(ck, gx, gy - gate_sz * 0.95 if ctx.land else gy + gate_sz * 0.95, 0.3, fx="pop", z=1, bob=4))
+    badge_ok, badge_bad = MI.icon("check", int(sz * 0.5)), MI.icon("cross", int(sz * 0.5))
     for k, nd in enumerate(m["nodes"]):
-        img = _labeled(ctx, nd, sz, 0.03)
+        img = _labeled(ctx, nd, sz, 0.034)
         ok = m["verdicts"][k] == "ok"
         t0 = rt[k]
         t_stop = t0 + 0.9
@@ -439,13 +538,17 @@ def L_gate(ctx, m, rt, dur):
                 x, y = lerp(b[0], c[0], p), lerp(b[1], c[1], p)
             else:
                 x, y = b
+                if not ok and t > t_stop + 0.25:
+                    x += 5 * math.sin((t - t_stop) * 30) * max(0.0, 1 - (t - t_stop - 0.25) / 0.5)       # vật sai rung lên khi bị chặn
             im = img
             if t >= t_stop + 0.25:                                                      # dấu ✓ / ✗ sau khi kiểm tra
                 comp = img.copy()
                 bd = badge_ok if ok else badge_bad
-                comp.paste(bd, (comp.width - bd.width, 0), bd)
+                s = back((t - t_stop - 0.25) / 0.4)
+                bds = bd.resize((max(1, int(bd.width * max(0.1, s))), max(1, int(bd.height * max(0.1, s)))), Image.BILINEAR)
+                comp.paste(bds, (comp.width - bds.width, 0), bds)
                 if not ok:
-                    comp = _fade(comp, 0.55)
+                    comp = _fade(comp, 0.6)
                 im = comp
             return im, x, y
         items.append(Item(None, 0, 0, t0, render=rend, z=2))
@@ -454,32 +557,46 @@ def L_gate(ctx, m, rt, dur):
 
 def L_hub(ctx, m, rt, dur):
     nodes = m["nodes"]
-    cx, cy = ctx.W / 2, ctx.H * 0.5
-    big = int(ctx.isz * 1.25)
-    items = [Item(_labeled(ctx, nodes[0], big), cx, cy, rt[0], fx="pop", z=1)]
+    cx, cy = ctx.W / 2, ctx.H * 0.52
+    big = int(ctx.isz * 0.95)
+    items = [Item(_labeled(ctx, nodes[0], big), cx, cy, rt[0], fx="pop", z=1, bob=3)]
     sats = nodes[1:]
     n = len(sats)
-    rx, ry = (ctx.W * 0.36, ctx.H * 0.34) if ctx.land else (ctx.W * 0.34, ctx.H * 0.3)
-    sz = int(ctx.isz * (0.78 if n <= 4 else 0.66))
+    rx, ry = (ctx.W * 0.38, ctx.H * 0.3) if ctx.land else (ctx.W * 0.34, ctx.H * 0.3)
+    sz = int(ctx.isz * (0.66 if n <= 4 else 0.56))
+    pos = [(cx, cy)]
     for k, nd in enumerate(sats):
         ang = -math.pi / 2 + 2 * math.pi * k / n
         sx, sy = cx + rx * math.cos(ang), cy + ry * math.sin(ang)
+        pos.append((sx, sy))
         t0 = rt[k + 1]
-        items.append(Item(_labeled(ctx, nd, sz, 0.032), sx, sy, t0, fx="pop", z=1))
-        d0 = big * 0.62
+        items.append(Item(_labeled(ctx, nd, sz, 0.036), sx, sy, t0, fx="pop", z=1, bob=3.5, phase=k * 1.7))
+        d0 = big * 0.6
         ux, uy = sx - cx, sy - cy
         ln = math.hypot(ux, uy) or 1
         a = (cx + ux / ln * d0, cy + uy / ln * d0)
-        b = (sx - ux / ln * sz * 0.8, sy - uy / ln * sz * 0.8)
-        im, lx, ly = _arrow(a, b, MI.LINE, 3, dashed=True, head=10)
-        items.append(Item(im, lx, ly, t0 - 0.2, z=0))
-        pulse = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
-        ImageDraw.Draw(pulse).ellipse((0, 0, 15, 15), fill=MI.TEAL + (255,))
+        b = (sx - ux / ln * sz * 0.78, sy - uy / ln * sz * 0.78)
+        items.append(_flow_arrow(a, b, t0 - 0.2, w=4, head=12, z=0))
+        pulse = Image.new("RGBA", (22, 22), (0, 0, 0, 0))
+        ImageDraw.Draw(pulse).ellipse((0, 0, 21, 21), fill=MI.TEAL + (255,))
 
         def pr(t, a=a, b=b, t0=t0, pulse=pulse):
-            ph = ((t - t0 - 0.3) % 1.6) / 1.6
+            ph = ((t - t0 - 0.3) % 1.5) / 1.5
             return pulse, lerp(a[0], b[0], ph), lerp(a[1], b[1], ph)
         items.append(Item(None, 0, 0, t0 + 0.3, render=pr, z=2))
+    sizes = [big] + [sz] * n
+    for k, nd in enumerate(nodes):                         # bóng thoại: nửa trên → phía trên nhân vật; nửa dưới → bên cạnh (không đè nhãn trung tâm)
+        if not nd.get("note"):
+            continue
+        b = _bubble(ctx, nd["note"])
+        x, y = pos[k]
+        if k == 0 or y < cy - 5:
+            bx, by = x, y - sizes[k] * 0.5 - b.height / 2 - 6
+        else:
+            side = 1 if x >= cx else -1
+            bx, by = x + side * (sizes[k] * 0.5 + b.width / 2 + 14), y - 6
+            bx = min(max(bx, b.width / 2 + 8), ctx.W - b.width / 2 - 8)
+        items.append(Item(b, bx, by, rt[k] + 0.5, fx="pop", z=5, bob=2.5, phase=k))
     return items
 
 
@@ -488,55 +605,77 @@ def L_grid(ctx, m, rt, dur):
     n = len(cells)
     cols = n if ctx.land else min(n, 3)
     rows = (n + cols - 1) // cols
-    cw = int(min(ctx.W * 0.82 / cols, ctx.u * 0.17))
+    cw = int(min(ctx.W * 0.86 / cols, ctx.u * 0.2))
     gap = int(cw * 0.14)
     total_w = cols * cw + (cols - 1) * gap
     x0 = (ctx.W - total_w) / 2 + cw / 2
-    y0 = ctx.H * (0.56 if ctx.land else 0.5) - (rows - 1) * (cw + gap) / 2
+    y0 = ctx.H * (0.6 if ctx.land else 0.52) - (rows - 1) * (cw + gap) / 2
     items = []
     if m["nodes"] and m["nodes"][0].get("icon"):
         nd = m["nodes"][0]
-        items.append(Item(_labeled(ctx, nd, int(ctx.isz * 0.85)), ctx.W / 2 if not ctx.land else ctx.W * 0.5, ctx.H * 0.2 if ctx.land else ctx.H * 0.14, rt[0], fx="pop"))
+        items.append(Item(_labeled(ctx, nd, int(ctx.isz * 0.9)), ctx.W / 2, ctx.H * 0.2 if ctx.land else ctx.H * 0.15, rt[0], fx="pop", bob=3))
     hi = set(m["highlight"])
     for k, txt in enumerate(cells):
-        im = Image.new("RGBA", (cw, cw), (0, 0, 0, 0))
-        d = ImageDraw.Draw(im)
         on = k in hi
-        d.rounded_rectangle((0, 0, cw - 1, cw - 1), radius=int(cw * 0.18), fill=MI.PANEL2 + (255,), outline=(MI.ORANGE if on else MI.LINE) + (255,), width=3 if on else 2)
-        f = ctx.font(0.05 if len(txt) < 4 else 0.04, black=on)
-        d.text((cw / 2, cw / 2), txt, font=f, fill=(MI.YELLOW if on else MI.WHITE) + (255,), anchor="mm")
+
+        def cell(scale=1.0, glow=0.0, txt=txt, on=on):
+            pad = 14
+            im = Image.new("RGBA", (cw + pad * 2, cw + pad * 2), (0, 0, 0, 0))
+            d = ImageDraw.Draw(im)
+            if glow > 0:
+                d.rounded_rectangle((pad - 6, pad - 6, cw + pad + 5, cw + pad + 5), radius=int(cw * 0.22), outline=MI.ORANGE + (int(150 * glow),), width=5)
+            d.rounded_rectangle((pad, pad, cw + pad - 1, cw + pad - 1), radius=int(cw * 0.18), fill=MI.PANEL2 + (255,), outline=(MI.ORANGE if on else MI.LINE) + (255,), width=4 if on else 2)
+            f = ctx.font(0.058 if len(txt) < 4 else 0.044, black=on)
+            d.text((im.width / 2, im.height / 2), txt, font=f, fill=(MI.YELLOW if on else MI.WHITE) + (255,), anchor="mm")
+            if scale != 1.0:
+                im = im.resize((int(im.width * scale), int(im.height * scale)), Image.BILINEAR)
+            return im
         r, c = divmod(k, cols)
         t = rt[0] + 0.3 + (max(rt) - rt[0] + 1.2) * k / max(1, n)
-        items.append(Item(im, x0 + c * (cw + gap), y0 + r * (cw + gap), t, fx="pop"))
+        x, y = x0 + c * (cw + gap), y0 + r * (cw + gap)
+        if on:
+            def pr(t_, t0=t, x=x, y=y, cell=cell):
+                if t_ < t0:
+                    return None
+                k_ = (t_ - t0) / 0.45
+                if k_ < 1:
+                    return _fade(cell(max(0.1, 0.35 + 0.65 * back(k_))), ease(k_ * 1.6)), x, y
+                pulse = 0.5 + 0.5 * math.sin((t_ - t0) * 4)
+                return cell(1.0 + 0.05 * pulse, 0.4 + 0.6 * pulse), x, y
+            items.append(Item(None, 0, 0, t, render=pr, z=1))
+        else:
+            items.append(Item(cell(), x, y, t, fx="pop", z=1))
     return items
 
 
 def L_compare(ctx, m, rt, dur):
     nodes, vals = m["nodes"], m["values"]
     barw = ctx.W * (0.5 if ctx.land else 0.4)
-    bh = int(ctx.u * 0.08)
-    sz = int(ctx.isz * 0.8)
-    ys = [ctx.H * 0.36, ctx.H * 0.64] if ctx.land else [ctx.H * 0.33, ctx.H * 0.62]
+    bh = int(ctx.u * 0.1)
+    sz = int(ctx.isz * 0.85)
+    ys = [ctx.H * 0.36, ctx.H * 0.68] if ctx.land else [ctx.H * 0.33, ctx.H * 0.64]
     items = []
-    x_icon = ctx.W * (0.16 if ctx.land else 0.2)
-    x_bar = ctx.W * (0.3 if ctx.land else 0.3)
+    x_icon = ctx.W * (0.15 if ctx.land else 0.18)
+    x_bar = ctx.W * (0.29 if ctx.land else 0.3)
     for k, nd in enumerate(nodes[:2]):
-        items.append(Item(_labeled(ctx, nd, sz, 0.03), x_icon, ys[k], rt[k], fx="pop"))
+        items.append(Item(_labeled(ctx, nd, sz, 0.036), x_icon, ys[k], rt[k], fx="pop", bob=3, phase=k * 2))
         col = (MI.TEAL, MI.ORANGE)[k]
         t0 = rt[k] + 0.3
         frac = vals[k] / 100.0
         txt = f"{int(vals[k])}{m['unit']}"
-        tim = ctx.text(txt, 0.05, MI.WHITE, black=True)
+        tim = ctx.text(txt, 0.062, MI.WHITE, black=True)
 
         def bar(t, k=k, col=col, t0=t0, frac=frac, tim=tim):
-            g = ease((t - t0) / 1.2)
+            g = ease((t - t0) / 1.3)
             w = max(2, int(barw * frac * g))
-            im = Image.new("RGBA", (int(barw) + 120, bh + 8), (0, 0, 0, 0))
+            im = Image.new("RGBA", (int(barw) + 150, bh + 8), (0, 0, 0, 0))
             d = ImageDraw.Draw(im)
             d.rounded_rectangle((0, 4, int(barw), bh + 4), radius=bh // 2, fill=MI.PANEL2 + (255,))
             d.rounded_rectangle((0, 4, w, bh + 4), radius=bh // 2, fill=col + (255,))
-            if g > 0.6:
-                im.paste(tim, (int(barw) + 12, (bh + 8 - tim.height) // 2), tim)
+            if g > 0.55:
+                s = back((g - 0.55) / 0.45)
+                tm = tim.resize((max(1, int(tim.width * max(0.1, s))), max(1, int(tim.height * max(0.1, s)))), Image.BILINEAR)
+                im.paste(tm, (min(int(barw) + 14, w + 14), (bh + 8 - tm.height) // 2), tm)
             return im, x_bar + im.width / 2, ys[k]
         items.append(Item(None, 0, 0, t0, render=bar, z=1))
     return items
@@ -544,27 +683,71 @@ def L_compare(ctx, m, rt, dur):
 
 def L_stack(ctx, m, rt, dur):
     nodes, n = m["nodes"], len(m["nodes"])
-    lh = int(ctx.u * (0.15 if n <= 3 else 0.12))
-    w = int(ctx.W * (0.5 if ctx.land else 0.72))
-    gap = int(lh * 0.18)
+    lh = int(ctx.u * (0.19 if n <= 3 else 0.15))
+    w = int(ctx.W * (0.56 if ctx.land else 0.78))
+    gap = int(lh * 0.16)
     total = n * lh + (n - 1) * gap
-    y0 = ctx.H * 0.5 - total / 2 + lh / 2
+    y0 = ctx.H * 0.52 - total / 2 + lh / 2
     hi = set(m["highlight"])
     items = []
     for k, nd in enumerate(nodes):
-        im = Image.new("RGBA", (w, lh), (0, 0, 0, 0))
-        d = ImageDraw.Draw(im)
         on = k in hi
-        d.rounded_rectangle((0, 0, w - 1, lh - 1), radius=int(lh * 0.22), fill=MI.PANEL2 + (255,), outline=(MI.ORANGE if on else MI.LINE) + (255,), width=3 if on else 2)
-        ic = MI.icon(nd["icon"], int(lh * 0.7), MI.COLORS.get(nd.get("color")) if nd.get("color") else None)
-        im.paste(ic, (int(lh * 0.2), int(lh * 0.15)), ic)
-        tx = ctx.text(nd["label"], 0.042, MI.YELLOW if on else MI.WHITE, maxw=int(w - lh * 1.2), align="left")
-        im.paste(tx, (int(lh * 1.05), (lh - tx.height) // 2), tx)
-        items.append(Item(im, ctx.W / 2, y0 + k * (lh + gap), rt[k], fx="pop"))
+
+        def layer(glow=0.0, nd=nd, on=on):
+            pad = 12
+            im = Image.new("RGBA", (w + pad * 2, lh + pad * 2), (0, 0, 0, 0))
+            d = ImageDraw.Draw(im)
+            if glow > 0:
+                d.rounded_rectangle((pad - 6, pad - 6, w + pad + 5, lh + pad + 5), radius=int(lh * 0.26), outline=MI.ORANGE + (int(150 * glow),), width=5)
+            d.rounded_rectangle((pad, pad, w + pad - 1, lh + pad - 1), radius=int(lh * 0.22), fill=MI.PANEL2 + (255,), outline=(MI.ORANGE if on else MI.LINE) + (255,), width=4 if on else 2)
+            ic = MI.icon(nd["icon"], int(lh * 0.72), MI.COLORS.get(nd.get("color")) if nd.get("color") else None)
+            im.paste(ic, (pad + int(lh * 0.2), pad + int(lh * 0.14)), ic)
+            tx = ctx.text(nd["label"], 0.05, MI.YELLOW if on else MI.WHITE, maxw=int(w - lh * 1.2), align="left")
+            im.paste(tx, (pad + int(lh * 1.05), pad + (lh - tx.height) // 2), tx)
+            return im
+        y = y0 + k * (lh + gap)
+        if on:
+            def pr(t, t0=rt[k], y=y, layer=layer):
+                if t < t0:
+                    return None
+                k_ = (t - t0) / 0.45
+                if k_ < 1:
+                    s = max(0.1, 0.35 + 0.65 * back(k_))
+                    im = layer()
+                    return _fade(im.resize((int(im.width * s), int(im.height * s)), Image.BILINEAR), ease(k_ * 1.6)), ctx.W / 2, y
+                return layer(0.4 + 0.6 * (0.5 + 0.5 * math.sin((t - t0) * 4))), ctx.W / 2, y
+            items.append(Item(None, 0, 0, rt[k], render=pr, z=1))
+        else:
+            items.append(Item(layer(), ctx.W / 2, y, rt[k], fx="pop", z=1))
     return items
 
 
 BUILD = {"title": L_title, "pair": L_pair, "flow": L_flow, "balance": L_balance, "gate": L_gate, "hub": L_hub, "grid": L_grid, "compare": L_compare, "stack": L_stack}
+PANELED = {"flow", "hub", "pair", "compare", "stack", "grid"}
+
+
+def callout_items(ctx: Ctx, text: str, t_in: float) -> list:
+    """Cụm từ khóa lớn ở cuối khung: chữ bật ra + thanh gạch chân quét ngang."""
+    img = ctx.text(text.upper(), 0.075, MI.WHITE, maxw=int(ctx.W * 0.86), black=True)
+    y = ctx.H * (0.88 if ctx.land else 0.9)
+    bar_w = img.width + 40
+
+    def bar(t):
+        g = ease((t - t_in - 0.15) / 0.5)
+        im = Image.new("RGBA", (bar_w, 10), (0, 0, 0, 0))
+        ImageDraw.Draw(im).rounded_rectangle((0, 0, max(2, int(bar_w * g)), 9), radius=5, fill=MI.ORANGE + (255,))
+        return im, ctx.W / 2 - bar_w / 2 + im.width / 2, y + img.height / 2 + 8
+    return [Item(img, ctx.W / 2, y, t_in, fx="pop", z=6), Item(None, 0, 0, t_in, render=bar, z=6)]
+
+
+def scene_items(ctx: Ctx, m: dict, rt: list, dur: float) -> list:
+    items = BUILD[m["layout"]](ctx, m, rt, dur)
+    if m["layout"] in PANELED:
+        top = 0.06 if m["layout"] == "hub" else 0.14
+        items.append(_panel(ctx, (ctx.W * 0.04, ctx.H * top, ctx.W * 0.96, ctx.H * (0.8 if m.get("callout") else 0.95))))
+    if m.get("callout"):
+        items += callout_items(ctx, m["callout"], max(rt) + 0.7 if len(rt) > 1 else rt[0] + 0.9)
+    return items
 
 
 # ---------------------------------------------------------------- thời điểm hiện hình theo lời đọc
@@ -592,11 +775,27 @@ def reveal_times(n: int, steps: list, word_t: list, dur: float) -> list:
     return rt
 
 
-def scene_frames(work: Path, i: int, size, dur: float, items: list, title_img, voice: Path):
-    """Vẽ từng khung hình → FFmpeg (ghép giọng đọc) → scene{i}.mp4."""
+def make_bg(size) -> Image.Image:
+    """Nền tối lớn hơn khung 12%: lưới chấm + hai vầng sáng mờ — dịch chuyển chậm tạo chiều sâu."""
+    from PIL import ImageOps
+    W, H = size
+    bw, bh = int(W * 1.12), int(H * 1.12)
+    im = Image.new("RGB", (bw, bh), MI.BG)
+    d = ImageDraw.Draw(im)
+    step = max(24, int(min(W, H) * 0.07))
+    for y in range(0, bh, step):
+        for x in range(0, bw, step):
+            d.ellipse((x - 1, y - 1, x + 1, y + 1), fill=(36, 44, 56))
+    for cx, cy, r, col in ((bw * 0.2, bh * 0.25, min(W, H) * 0.5, MI.TEAL), (bw * 0.82, bh * 0.78, min(W, H) * 0.55, MI.ORANGE)):
+        g = ImageOps.invert(Image.radial_gradient("L")).resize((int(r * 2), int(r * 2))).point(lambda v: int(v * 0.14))
+        im.paste(Image.new("RGB", g.size, col), (int(cx - r), int(cy - r)), g)
+    return im
+
+
+def scene_frames(work: Path, i: int, size, dur: float, items: list, title_img, voice: Path, bg_big: Image.Image):
+    """Vẽ từng khung hình (nền chuyển động chậm + camera đẩy vào nhẹ) → FFmpeg (ghép giọng đọc) → scene{i}.mp4."""
     W, H = size
     n = int(math.ceil(dur * V.FPS))
-    bg = Image.new("RGB", size, MI.BG)
     out = work / f"scene{i}.mp4"
     log = open(work / f"ff{i}.log", "wb")
     cmd = [V.ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(V.FPS), "-i", "-",
@@ -604,15 +803,21 @@ def scene_frames(work: Path, i: int, size, dur: float, items: list, title_img, v
            "-crf", "22", "-pix_fmt", "yuv420p", "-r", str(V.FPS), "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2", "-frames:v", str(n), str(out)]
     kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=log, **kw)
+    bw, bh = bg_big.size
+    seed = (i * 1.7) % 6.28
     try:
         for f in range(n):
             t = f / V.FPS
-            fr = bg.copy()
+            ox = (bw - W) / 2 * (1 + 0.85 * math.sin(t * 0.22 + seed))
+            oy = (bh - H) / 2 * (1 + 0.85 * math.cos(t * 0.17 + seed))
+            fr = bg_big.crop((int(ox), int(oy), int(ox) + W, int(oy) + H))
+            exit_k = max(0.0, (t - (dur - 0.35)) / 0.35)
             if title_img is not None:
-                draw_items(fr, [Item(title_img, W / 2, H * 0.08, 0.1)], t)
-            draw_items(fr, items, t)
-            if t > dur - 0.25:                                   # mờ dần cuối cảnh (cảnh sau hiện lên từ nền)
-                fr = Image.blend(fr, bg, min(1.0, (t - (dur - 0.25)) / 0.25 * 0.85))
+                draw_items(fr, [Item(title_img, W / 2, H * 0.075, 0.1)], t, exit_k)
+            draw_items(fr, items, t, exit_k)
+            z = 1.0 + 0.05 * (t / max(dur, 0.1))                   # camera đẩy vào chậm suốt cảnh
+            cw, ch = W / z, H / z
+            fr = fr.crop((int((W - cw) / 2), int((H - ch) / 2), int((W + cw) / 2), int((H + ch) / 2))).resize((W, H), Image.BILINEAR)
             p.stdin.write(fr.tobytes())
         p.stdin.close()
     except BrokenPipeError:
@@ -642,6 +847,7 @@ def render(video_id: int):
         V._log(msg)
     style = V.STYLES[cfg["tts_style"]][1]
     durations, total = [], len(scenes)
+    bg_big = make_bg(size)
     for i, sc in enumerate(scenes):
         step(f"Cảnh {i + 1}/{total}: giọng đọc")
         used = V.tts(sc["narration"], cfg["voice"], min(cfg["rate"], 4), work / f"voice{i}.mp3", style)
@@ -657,9 +863,9 @@ def render(video_id: int):
             word_t = [voice_len * k / max(1, len(words)) for k in range(len(words))]
         rt = reveal_times(len(m["nodes"]), m["steps"], word_t, dur)
         step(f"Cảnh {i + 1}/{total}: vẽ hình ({m['layout']})")
-        items = BUILD[m["layout"]](ctx, m, rt, dur)
-        title_img = ctx.text(m["title"], 0.042, MI.TEAL, maxw=int(ctx.W * 0.8), black=True) if m["title"] else None
-        scene_frames(work, i, size, dur, items, title_img, work / f"voice{i}.mp3")
+        items = scene_items(ctx, m, rt, dur)
+        title_img = ctx.text(m["title"], 0.05, MI.TEAL, maxw=int(ctx.W * 0.85), black=True) if m["title"] else None
+        scene_frames(work, i, size, dur, items, title_img, work / f"voice{i}.mp3", bg_big)
         durations.append(dur)
     music = None
     if cfg["music"] and V._music_files():

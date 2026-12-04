@@ -89,7 +89,7 @@ def _frame(layout, raw, t, size=(960, 540), dur=8.0):
     m = motion.clean_motion(raw)
     ctx = motion.Ctx(size)
     rt = motion.reveal_times(len(m["nodes"]), m["steps"], [i * 0.4 for i in range(10)], dur)
-    items = BUILD(layout)(ctx, m, rt, dur)
+    items = motion.scene_items(ctx, m, rt, dur)
     im = Image.new("RGB", size, MI.BG)
     motion.draw_items(im, items, t)
     return im
@@ -179,3 +179,62 @@ def test_motion_scene_failure_message_when_ffmpeg_fails(client, monkeypatch):
 def test_ui_has_motion_look_controls():
     html = TestClient(server.app).get("/").text
     assert "vdCreate('motion')" in html and 'id="vdMotionFmt"' in html and 'value="motion"' in html and "MO_LAYOUTS" in html and "m_nodes" in html
+
+
+# ---------------------------------------------------------------- sinh động: bóng thoại, từ khóa lớn, chuyển động liên tục
+
+def _scene(raw, t, size=(960, 540), dur=9.0, exit_k=0.0):
+    m = motion.clean_motion(raw)
+    ctx = motion.Ctx(size)
+    rt = motion.reveal_times(len(m["nodes"]), m["steps"], [i * 0.4 for i in range(12)], dur)
+    items = motion.scene_items(ctx, m, rt, dur)
+    im = Image.new("RGB", size, MI.BG)
+    motion.draw_items(im, items, t, exit_k)
+    return im
+
+
+def _diff(a, b):
+    return sum(1 for p, q in zip(a.getdata(), b.getdata()) if max(abs(x - y) for x, y in zip(p, q)) > 30)
+
+
+NOTE_FLOW = {"layout": "flow", "callout": "Có mã mới hợp lệ", "nodes": [{"icon": "person", "label": "Kế toán", "note": "Mình lập hóa đơn!"}, {"icon": "stamp", "label": "Ký số"},
+                                                                       {"icon": "cloud", "label": "Gửi thuế"}, {"icon": "check", "label": "Có mã"}], "token": "invoice"}
+
+
+def test_notes_and_callout_are_kept_and_drawn():
+    m = motion.clean_motion(NOTE_FLOW)
+    assert m["nodes"][0]["note"] == "Mình lập hóa đơn!" and m["callout"] == "Có mã mới hợp lệ" and len(motion.clean_motion({"nodes": [{"icon": "box", "note": "x" * 90}]})["nodes"][0]["note"]) <= 30
+    late = _scene(NOTE_FLOW, 8.0)
+    assert sum(1 for p in late.crop((0, 100, 330, 200)).getdata() if min(p) > 225) > 800            # bóng thoại trắng của nhân vật
+    assert sum(1 for p in late.crop((200, 430, 760, 520)).getdata() if min(p) > 225) > 500          # từ khóa lớn ở cuối khung
+    early = _scene(NOTE_FLOW, 0.3)
+    assert sum(1 for p in early.crop((0, 100, 330, 200)).getdata() if min(p) > 225) == 0            # chưa hiện thì chưa có
+
+
+def test_scenes_keep_moving_after_everything_has_appeared():
+    """Clip cũ đứng yên gần hết thời gian — giờ vật chạy liên tục, mũi tên nét đứt chảy, nhân vật nhấp nhô, vòng sóng lan."""
+    for raw in (NOTE_FLOW, RAW[0], RAW[4], {"layout": "title", "nodes": [{"icon": "question", "label": "Vì sao?"}]}):
+        a, b = _scene(raw, 7.0), _scene(raw, 7.45)
+        assert _diff(a, b) > 150, raw["layout"]
+
+
+def test_scene_exit_fades_items_out():
+    full, fading, gone = _scene(NOTE_FLOW, 8.0), _scene(NOTE_FLOW, 8.0, exit_k=0.5), _scene(NOTE_FLOW, 8.0, exit_k=1.0)
+    assert _bg_count(fading) < _bg_count(full) and _bg_count(gone) == 0
+
+
+def test_hub_notes_do_not_cover_the_center_label():
+    raw = {"layout": "hub", "nodes": [{"icon": "terminal", "label": "Phần mềm"}, {"icon": "building", "label": "Thuế"}, {"icon": "database", "label": "Dữ liệu"},
+                                       {"icon": "person", "label": "Kế toán", "note": "Tải hàng loạt!"}, {"icon": "boss", "label": "Khách"}]}
+    m = motion.clean_motion(raw)
+    ctx = motion.Ctx((960, 540))
+    items = motion.scene_items(ctx, m, [0.2, 0.7, 1.2, 1.7, 2.2], 9.0)
+    bubbles = [it for it in items if it.img is not None and it.z == 5]
+    assert bubbles and all(abs(b.x - ctx.W / 2) > 120 or b.y < ctx.H * 0.3 for b in bubbles)      # bóng thoại của vệ tinh phía dưới nằm bên cạnh, không đè giữa
+
+
+def test_background_moves_slowly_and_has_glow():
+    bg = motion.make_bg((960, 540))
+    assert bg.size == (int(960 * 1.12), int(540 * 1.12))
+    px = [bg.getpixel((x, y)) for x in range(0, 1000, 50) for y in range(0, 580, 50)]
+    assert len({p for p in px}) > 8 and any(p[1] > MI.BG[1] + 4 for p in px)                   # không phải một màu đặc: có vầng sáng + chấm lưới
