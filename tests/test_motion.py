@@ -235,11 +235,43 @@ def test_hub_notes_do_not_cover_the_center_label():
     assert bubbles and all(abs(b.x - ctx.W / 2) > 120 or b.y < ctx.H * 0.3 for b in bubbles)      # bóng thoại của vệ tinh phía dưới nằm bên cạnh, không đè giữa
 
 
-def test_background_moves_slowly_and_has_glow():
+def test_background_is_flat_dark_like_the_reference_clip():
     bg = motion.make_bg((960, 540))
-    assert bg.size == (int(960 * 1.12), int(540 * 1.12))
-    px = [bg.getpixel((x, y)) for x in range(0, 1000, 50) for y in range(0, 580, 50)]
-    assert len({p for p in px}) > 8 and any(p[1] > MI.BG[1] + 4 for p in px)                   # không phải một màu đặc: có vầng sáng + chấm lưới
+    assert bg.size == (960, 540) and len(set(bg.getdata())) == 1 and bg.getpixel((5, 5)) == MI.BG
+
+
+def test_scenes_sit_side_by_side_on_one_big_canvas():
+    for size in ((960, 540), (540, 960)):
+        cells = motion.world_cells(8, size)
+        assert len(set(cells)) == 8
+        for a, b in zip(cells, cells[1:]):                                   # cảnh kế tiếp luôn nằm sát cảnh trước (camera chỉ lia một nhịp)
+            dx, dy = abs(a[0] - b[0]), abs(a[1] - b[1])
+            assert (dx > 0) != (dy > 0) and max(dx, dy) < max(size) * 1.2
+
+
+def test_grounding_flags_numbers_and_facts_missing_from_the_article():
+    article = "Từ ngày 1/7 hóa đơn điện tử phải có mã của cơ quan thuế. Mức phạt từ 4 triệu đồng nếu lập sai hóa đơn."
+    ok = {"narration": "Từ ngày 1/7 hóa đơn điện tử phải có mã của cơ quan thuế.", "source": "hóa đơn điện tử phải có mã của cơ quan thuế"}
+    assert motion.grounding(ok, article) == []
+    made_up = {"narration": "Doanh nghiệp bị phạt 50 triệu đồng và phải đóng cửa hàng.", "source": "phạt 50 triệu đồng"}
+    why = " ".join(motion.grounding(made_up, article))
+    assert "50" in why and "source" in why
+
+
+def test_make_script_retries_when_scenes_drift_from_the_article(monkeypatch):
+    article = "Từ ngày 1/7 hóa đơn điện tử phải có mã của cơ quan thuế. Mức phạt từ 4 triệu đồng nếu lập sai hóa đơn. " * 3
+    drift = [{"narration": "Công ty bị phạt 99 triệu đồng vì chuyện khác hoàn toàn.", "layout": "title", "nodes": [{"icon": "bulb", "label": "Phạt"}]}] * 5
+    good = [{"narration": "Từ ngày 1/7 hóa đơn điện tử phải có mã của cơ quan thuế.", "source": "hóa đơn điện tử phải có mã của cơ quan thuế", "layout": "title", "nodes": [{"icon": "bulb", "label": "Có mã"}]}] * 5
+    prompts = []
+
+    def fake(p, cfg):
+        prompts.append(p)
+        return {"title": "T", "description": "D", "scenes": drift if len(prompts) == 1 else good}
+    monkeypatch.setattr(newsagent, "gemini_json", fake)
+    out = motion.make_script(article, 30, {})
+    assert len(prompts) == 2 and "LỆCH BÀI" in prompts[1] and "99" in prompts[1]
+    assert out["scenes"][0]["narration"].startswith("Từ ngày 1/7") and "BÁM SÁT BÀI VIẾT" in prompts[0] and "source" in prompts[0]
+
 
 
 def test_graph_links_are_cleaned_and_drawn_progressively():

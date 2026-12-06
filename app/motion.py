@@ -44,13 +44,13 @@ cho một công ty dịch vụ kế toán - thuế ở Việt Nam. Nhiệm vụ:
 
 LỜI ĐỌC ("narration"):
 - Văn nói tiếng Việt thân thiện, câu ngắn, như đang giải thích cho người mới. Mỗi cảnh MỘT ý duy nhất, {lo}–{hi} từ (2–3 câu).
-- Dùng ví dụ đời thường / phép ẩn dụ (cái cân, cổng kiểm tra, dây chuyền, băng chuyền, thùng rác, hộp quà...) để ý trừu tượng trở nên dễ thấy.
-- Giữ ĐÚNG số liệu, mức thuế, ngày tháng, tên văn bản có trong nội dung; KHÔNG bịa thêm. Cảnh 1 nêu vấn đề / câu hỏi thú vị, cảnh cuối chốt lại việc cần nhớ.
+- BÁM SÁT BÀI VIẾT (quan trọng nhất): chỉ nói những gì NỘI DUNG có; đi đúng THỨ TỰ các ý của bài, từ đầu đến cuối, phủ hết các ý chính; dùng đúng tên riêng, thuật ngữ, số liệu, mức thuế, ngày tháng, tên văn bản trong bài. KHÔNG thêm ví dụ, số liệu, nhận định hay kết luận mà bài không viết; KHÔNG đổi ý.
+- Mỗi cảnh có "source": trích NGUYÊN VĂN một câu / cụm ngắn (≤ 25 từ) trong NỘI DUNG mà cảnh đó dựa vào. Cảnh 1 nêu vấn đề của bài, cảnh cuối chốt lại ý cần nhớ theo bài.
 
 HÌNH CHO TỪNG CẢNH (phần mềm sẽ tự vẽ theo mô tả của bạn):
 - "layout": chọn 1 trong các bố cục sau (đổi bố cục giữa các cảnh, đừng lặp liên tục):
 {layouts}
-- "nodes": danh sách [{{"icon": "...", "label": "tối đa 3 từ tiếng Việt", "note": "câu nói ngắn của nhân vật (tùy chọn)"}}] — "icon" CHỈ được lấy trong danh sách biểu tượng dưới đây.
+- "nodes": danh sách [{{"icon": "...", "label": "tối đa 3 từ tiếng Việt", "note": "câu nói ngắn của nhân vật (tùy chọn)"}}] — "icon" CHỈ được lấy trong danh sách biểu tượng dưới đây. Mỗi node là MỘT đối tượng CÓ TRONG BÀI (phần mềm, cơ quan, văn bản, người, bước...), nhãn dùng đúng thuật ngữ của bài; chọn icon có nghĩa gần nhất.
   Cảnh phải PHONG PHÚ, sinh động: phần lớn cảnh dùng 3–5 nodes; với nhân vật (person, worker, boss, people) hãy thêm "note" là câu nói ngắn ≤ 6 từ hiện trong bóng thoại (vd "Mình cần hoàn thuế!", "Thiếu mã số thuế!"); dùng đủ loại bố cục, KHÔNG lặp một bố cục quá 2 cảnh liên tiếp.
 - "callout": cụm từ KHÓA lớn ≤ 4 từ hiện nổi bật ở cuối khung khi đọc tới ý chính (vd "Giảm 30% thuế", "Nộp trước 31/3"), để "" nếu không cần.
 - Tuỳ bố cục thêm: "token" (biểu tượng vật di chuyển, vd "invoice"), "heavy" (left/right/equal), "verdicts" (["ok","bad",...] cùng số với nodes), "checker" (biểu tượng người kiểm tra ở cổng, vd "worker"),
@@ -64,7 +64,7 @@ BIỂU TƯỢNG ĐƯỢC DÙNG (tên: ý nghĩa):
 {icons}
 
 Trả về DUY NHẤT JSON: {{"title": "tiêu đề clip ngắn", "description": "2-3 câu mô tả đăng kèm, không emoji, không link",
- "scenes": [{{"narration": "...", "title": "", "layout": "flow", "nodes": [{{"icon": "invoice", "label": "Hóa đơn"}}, {{"icon": "worker", "label": "Cơ quan thuế"}}], "token": "invoice",
+ "scenes": [{{"narration": "...", "source": "câu trích nguyên văn từ NỘI DUNG", "title": "", "layout": "flow", "nodes": [{{"icon": "invoice", "label": "Hóa đơn"}}, {{"icon": "worker", "label": "Cơ quan thuế"}}], "token": "invoice",
  "steps": [{{"say": "...", "show": [0]}}, {{"say": "...", "show": [1]}}]}}]}}
 
 NỘI DUNG:
@@ -142,9 +142,31 @@ def clean_scenes_motion(scenes) -> list:
         if not isinstance(s, dict) or not str(s.get("narration", "")).strip():
             continue
         m = s.get("motion") if isinstance(s.get("motion"), dict) else s
-        out.append({"type": "motion", "narration": str(s["narration"]).strip()[:900], "headline": str(m.get("title", s.get("headline", ""))).strip()[:40],
+        out.append({"type": "motion", "narration": str(s["narration"]).strip()[:900], "source": str(s.get("source", "")).strip()[:400], "headline": str(m.get("title", s.get("headline", ""))).strip()[:40],
                     "motion": clean_motion(m)})
     return out[:40]
+
+
+def _words(s: str) -> list:
+    return [w for w in re.findall(r"\w+", str(s).lower()) if len(w) > 1]
+
+
+def grounding(scene: dict, text: str):
+    """Lời đọc của cảnh có bám bài không? → (danh sách lý do lệch; rỗng = ổn). Kiểm tra: số liệu có trong bài, từ ngữ trùng bài, câu trích 'source' có thật."""
+    low = text.lower()
+    vocab = set(_words(text))
+    why = []
+    nums = [n.strip(".,") for n in re.findall(r"\d[\d.,]*", scene.get("narration", ""))]
+    miss = [n for n in nums if n and n not in low]
+    if miss:
+        why.append("số liệu không có trong bài: " + ", ".join(miss[:4]))
+    w = _words(scene.get("narration", ""))
+    if w and sum(1 for x in w if x in vocab) / len(w) < 0.6:
+        why.append("nhiều từ/ý không có trong bài")
+    src = _words(scene.get("source", ""))
+    if scene.get("source") and src and sum(1 for x in src if x in vocab) / len(src) < 0.8:
+        why.append("câu trích 'source' không có trong bài")
+    return why
 
 
 def make_script(text: str, seconds: int, cfg: dict) -> dict:
@@ -156,7 +178,7 @@ def make_script(text: str, seconds: int, cfg: dict) -> dict:
     icons = "\n".join(f"  {k}: {v}" for k, v in MI.DESCRIPTIONS.items())
     prompt = PROMPT.format(seconds=seconds, n=n, lo=max(18, int(per * 0.75)), hi=int(per * 1.25), layouts=layouts, icons=icons, text=text[:12000])
     best = None
-    for _ in range(2):
+    for _ in range(3):
         try:
             out = newsagent.gemini_json(prompt, newsagent.get_config())
         except RuntimeError as e:
@@ -164,15 +186,25 @@ def make_script(text: str, seconds: int, cfg: dict) -> dict:
                 break
             raise V.VideoError(str(e)) from e
         scenes = clean_scenes_motion(out.get("scenes"))
-        if scenes and (not best or len(scenes) > len(best[1])):
-            best = (out, scenes)
-        if len(scenes) >= n * 0.7:
+        bad = {k: grounding(sc, text) for k, sc in enumerate(scenes)}
+        bad = {k: v for k, v in bad.items() if v}
+        score = (len(scenes) >= n * 0.7, -len(bad), len(scenes))
+        if scenes and (not best or score > best[2]):
+            best = (out, scenes, score)
+        if len(scenes) < n * 0.7:
+            prompt += f"\n\nLƯU Ý: bản trước chỉ có {len(scenes)} cảnh — viết lại ĐỦ {n} cảnh, mỗi cảnh một ý đơn giản khác nhau."
+        elif bad:
+            prompt += "\n\nLƯU Ý: bản trước có cảnh LỆCH BÀI — " + "; ".join(f"cảnh {k + 1}: {', '.join(v)}" for k, v in list(bad.items())[:6]) + ". Viết lại, CHỈ dùng thông tin có trong NỘI DUNG."
+        else:
             break
-        prompt += f"\n\nLƯU Ý: bản trước chỉ có {len(scenes)} cảnh — viết lại ĐỦ {n} cảnh, mỗi cảnh một ý đơn giản khác nhau."
     if not best:
         raise V.VideoError("AI không trả về kịch bản hợp lệ, thử lại")
-    out, scenes = best
+    out, scenes, _ = best
     title = str(out.get("title", "")).strip()[:200]
+    for k, sc in enumerate(scenes):
+        why = grounding(sc, text)
+        if why:
+            V._log(f"⚠️ Cảnh {k + 1} có thể lệch bài: {'; '.join(why)}")
     return {"title": title, "format": "motion", "format_name": "Hoạt họa giải thích (nhân vật + biểu tượng)",
             "description": str(out.get("description", "")).strip()[:1500], "scenes": scenes}
 
@@ -235,8 +267,8 @@ def _fade(img: Image.Image, a: float) -> Image.Image:
     return out
 
 
-def draw_items(base: Image.Image, items: list, t: float, exit_k: float = 0.0):
-    """Vẽ mọi phần tử tại thời điểm t. exit_k (0..1): đang chuyển cảnh — phần tử trượt lên và mờ dần."""
+def draw_items(base: Image.Image, items: list, t: float, exit_k: float = 0.0, dx: float = 0.0, dy: float = 0.0):
+    """Vẽ mọi phần tử tại thời điểm t. exit_k (0..1): đang chuyển cảnh — phần tử trượt lên và mờ dần. (dx, dy): dịch cả cảnh (camera lia trên bàn vẽ lớn)."""
     for it in sorted(items, key=lambda i: i.z):
         if t < it.t_in:
             continue
@@ -261,7 +293,10 @@ def draw_items(base: Image.Image, items: list, t: float, exit_k: float = 0.0):
         if exit_k > 0:
             img = _fade(img, 1 - exit_k)
             cy -= exit_k * 28
-        base.paste(img, (int(cx - img.width / 2), int(cy - img.height / 2)), img)
+        x, y = int(cx + dx - img.width / 2), int(cy + dy - img.height / 2)
+        if x > base.width or y > base.height or x + img.width < 0 or y + img.height < 0:
+            continue
+        base.paste(img, (x, y), img)
 
 
 def _labeled(ctx: Ctx, nd: dict, size: int, label_k=0.042):
@@ -859,24 +894,27 @@ def reveal_times(n: int, steps: list, word_t: list, dur: float) -> list:
 
 
 def make_bg(size) -> Image.Image:
-    """Nền tối lớn hơn khung 12%: lưới chấm + hai vầng sáng mờ — dịch chuyển chậm tạo chiều sâu."""
-    from PIL import ImageOps
+    """Nền tối phẳng (như clip mẫu) kích thước khung; chấm lưới mờ được vẽ theo tọa độ bàn vẽ ở scene_frames để camera lia thấy nền trôi."""
+    return Image.new("RGB", size, MI.BG)
+
+
+def world_cells(n: int, size) -> list:
+    """Vị trí góc trên-trái (x, y) của từng cảnh trên bàn vẽ lớn: các cảnh xếp hình rắn (3 ô mỗi hàng) để camera lia sang phải / xuống / sang trái..."""
     W, H = size
-    bw, bh = int(W * 1.12), int(H * 1.12)
-    im = Image.new("RGB", (bw, bh), MI.BG)
-    d = ImageDraw.Draw(im)
-    step = max(24, int(min(W, H) * 0.07))
-    for y in range(0, bh, step):
-        for x in range(0, bw, step):
-            d.ellipse((x - 1, y - 1, x + 1, y + 1), fill=(36, 44, 56))
-    for cx, cy, r, col in ((bw * 0.2, bh * 0.25, min(W, H) * 0.5, MI.TEAL), (bw * 0.82, bh * 0.78, min(W, H) * 0.55, MI.ORANGE)):
-        g = ImageOps.invert(Image.radial_gradient("L")).resize((int(r * 2), int(r * 2))).point(lambda v: int(max(0, v - 80) * 0.14 * 255 / 175))        # cắt phần đuôi để vầng sáng tròn, không lộ viền vuông
-        im.paste(Image.new("RGB", g.size, col), (int(cx - r), int(cy - r)), g)
-    return im
+    sx, sy = W * 1.12, H * 1.12
+    k = 3
+    out = []
+    for i in range(n):
+        a, b = i % k, i // k
+        a = a if b % 2 == 0 else k - 1 - a
+        out.append((a * sx, b * sy) if W >= H else (b * sx, a * sy))
+    return out
 
 
-def scene_frames(work: Path, i: int, size, dur: float, items: list, title_img, voice: Path, bg_big: Image.Image):
-    """Vẽ từng khung hình (nền chuyển động chậm + camera đẩy vào nhẹ) → FFmpeg (ghép giọng đọc) → scene{i}.mp4."""
+def scene_frames(work: Path, i: int, size, dur: float, items: list, voice: Path, bg_big: Image.Image, cell=(0.0, 0.0), prev=None):
+    """Vẽ từng khung hình → FFmpeg (ghép giọng đọc) → scene{i}.mp4.
+    Mọi cảnh nằm trên MỘT bàn vẽ lớn: `cell` = góc của cảnh này; `prev` = (góc, các phần tử, thời lượng) của cảnh trước — camera lia từ cảnh trước sang cảnh này
+    trong ~1 giây đầu (cảnh trước giữ nguyên hình cuối nên cắt giữa hai clip liền mạch), rồi đẩy vào chậm."""
     W, H = size
     n = int(math.ceil(dur * V.FPS))
     out = work / f"scene{i}.mp4"
@@ -886,24 +924,30 @@ def scene_frames(work: Path, i: int, size, dur: float, items: list, title_img, v
            "-crf", "22", "-pix_fmt", "yuv420p", "-r", str(V.FPS), "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2", "-frames:v", str(n), str(out)]
     kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=log, **kw)
-    bw, bh = bg_big.size
-    seed = (i * 1.7) % 6.28
+    step = max(24, int(min(W, H) * 0.07))
+    dot = (28, 34, 43)
     try:
         for f in range(n):
             t = f / V.FPS
-            ox = (bw - W) / 2 * (1 + 0.85 * math.sin(t * 0.22 + seed))
-            oy = (bh - H) / 2 * (1 + 0.85 * math.cos(t * 0.17 + seed))
-            fr = bg_big.crop((int(ox), int(oy), int(ox) + W, int(oy) + H))
-            exit_k = max(0.0, (t - (dur - 0.35)) / 0.35)
-            if title_img is not None:
-                draw_items(fr, [Item(title_img, W / 2, H * 0.075, 0.1)], t, exit_k)
-            draw_items(fr, items, t, exit_k)
+            if prev is not None:
+                k = ease((t - 0.05) / 1.0)
+                cam = (lerp(prev[0][0], cell[0], k), lerp(prev[0][1], cell[1], k))
+            else:
+                k, cam = 1.0, cell
+            fr = bg_big.copy()
+            d = ImageDraw.Draw(fr)
+            gx0, gy0 = int(cam[0]) // step * step, int(cam[1]) // step * step
+            for gy in range(gy0, int(cam[1]) + H + step, step):
+                for gx in range(gx0, int(cam[0]) + W + step, step):
+                    x, y = gx - cam[0], gy - cam[1]
+                    d.ellipse((x - 1, y - 1, x + 1, y + 1), fill=dot)
+            if prev is not None and k < 1.0:
+                draw_items(fr, prev[1], prev[2], 0.0, prev[0][0] - cam[0], prev[0][1] - cam[1])
+            draw_items(fr, items, t, 0.0, cell[0] - cam[0], cell[1] - cam[1])
             u_ = t / max(dur, 0.1)
-            z = 1.0 + 0.09 * ease(u_)                             # camera đẩy vào + lia nhẹ qua lại suốt cảnh (như quay trên bàn vẽ lớn)
+            z = 1.0 + 0.05 * ease(u_)                             # đẩy vào chậm sau khi camera đã tới nơi
             cw, ch = W / z, H / z
-            px_, py_ = math.sin(u_ * 3.1 + seed) * (W - cw) * 0.5, math.cos(u_ * 2.3 + seed) * (H - ch) * 0.5
-            x0_, y0_ = (W - cw) / 2 + px_, (H - ch) / 2 + py_
-            fr = fr.crop((int(x0_), int(y0_), int(x0_ + cw), int(y0_ + ch))).resize((W, H), Image.BILINEAR)
+            fr = fr.crop((int((W - cw) / 2), int((H - ch) / 2), int((W + cw) / 2), int((H + ch) / 2))).resize((W, H), Image.BILINEAR)
             p.stdin.write(fr.tobytes())
         p.stdin.close()
     except BrokenPipeError:
@@ -934,6 +978,8 @@ def render(video_id: int):
     style = V.STYLES[cfg["tts_style"]][1]
     durations, total = [], len(scenes)
     bg_big = make_bg(size)
+    cells = world_cells(total, size)
+    prev = None
     for i, sc in enumerate(scenes):
         step(f"Cảnh {i + 1}/{total}: giọng đọc")
         used = V.tts(sc["narration"], cfg["voice"], min(cfg["rate"], 4), work / f"voice{i}.mp3", style)
@@ -950,8 +996,10 @@ def render(video_id: int):
         rt = reveal_times(len(m["nodes"]), m["steps"], word_t, dur)
         step(f"Cảnh {i + 1}/{total}: vẽ hình ({m['layout']})")
         items = scene_items(ctx, m, rt, dur)
-        title_img = ctx.text(m["title"], 0.05, MI.TEAL, maxw=int(ctx.W * 0.85), black=True) if m["title"] else None
-        scene_frames(work, i, size, dur, items, title_img, work / f"voice{i}.mp3", bg_big)
+        if m["title"]:
+            items.append(Item(ctx.text(m["title"], 0.05, MI.TEAL, maxw=int(ctx.W * 0.85), black=True), ctx.W / 2, ctx.H * 0.075, 0.1, z=7))
+        scene_frames(work, i, size, dur, items, work / f"voice{i}.mp3", bg_big, cells[i], prev)
+        prev = (cells[i], items, dur)
         durations.append(dur)
     music = None
     if cfg["music"] and V._music_files():
