@@ -515,6 +515,55 @@ DESCRIPTIONS = {
     "truck": "vận chuyển / giao hàng", "star": "nổi bật / ưu tiên", "mail": "thư / email", "cart": "mua hàng / giỏ hàng", "percent": "thuế suất / phần trăm / giảm giá", "robot": "trợ lý AI / chương trình tự động (AI agent)",
     "desk": "người đang ngồi làm việc trước máy tính"}
 
+# ---- bộ biểu tượng vẽ sẵn (Fluent Emoji Flat của Microsoft, giấy phép MIT) đóng gói trong app/motion_icons.zip; tên nào có trong gói thì dùng, không có thì dùng bản tự vẽ bằng code
+_PACK_PATH = __import__("pathlib").Path(__file__).with_name("motion_icons.zip")
+_pack = None
+_pack_img = {}
+
+
+def _load_pack() -> dict:
+    global _pack
+    if _pack is None:
+        _pack = {}
+        try:
+            import zipfile
+            with zipfile.ZipFile(_PACK_PATH) as z:
+                for n in z.namelist():
+                    if n.endswith(".png"):
+                        _pack[n[:-4]] = z.read(n)
+        except (OSError, ValueError, KeyError):
+            _pack = {}
+    return _pack
+
+
+def pack_names() -> set:
+    return set(_load_pack())
+
+
+def _pack_icon(name: str, size: int):
+    key = (name, size)
+    if key not in _pack_img:
+        import io
+        im = Image.open(io.BytesIO(_load_pack()[name])).convert("RGBA")
+        _pack_img[key] = im.resize((size, size), Image.LANCZOS)
+    return _pack_img[key].copy()
+
+
+EXTRA = {
+    "handshake": "thỏa thuận / hợp tác / ký kết", "target": "mục tiêu / đúng đích", "trophy": "thành tích / chiến thắng", "scales": "pháp luật / công bằng / cân nhắc",
+    "megaphone": "thông báo / quảng bá", "puzzle": "mảnh ghép / giải pháp / khớp nhau", "link": "liên kết / kết nối", "globe": "toàn cầu / internet / quốc tế",
+    "credit_card": "thẻ / thanh toán", "pencil": "ghi chép / chỉnh sửa", "pin": "ghim / ghi nhớ", "hourglass": "chờ đợi / sắp hết hạn", "fire": "nóng / khẩn cấp",
+    "heart": "yêu thích / tận tâm", "thumbs_up": "đồng ý / tốt", "id_card": "căn cước / mã số thuế / định danh", "briefcase": "công việc / hồ sơ công tác",
+    "money_bag": "túi tiền / lợi nhuận / ngân sách", "books": "quy định / tài liệu tham khảo / học tập", "wrench": "sửa chữa / điều chỉnh", "house": "hộ gia đình / nhà",
+    "factory": "nhà máy / sản xuất", "airplane": "xuất nhập khẩu / công tác", "notes": "ghi chú / biên bản / tờ khai", "clipboard": "danh sách việc / biểu mẫu", "eyes": "theo dõi / chú ý",
+    "sparkles": "mới / nổi bật / cải tiến", "crown": "cao cấp / ưu tiên", "medal": "giải thưởng / hạng nhất", "speech": "trao đổi / hỏi đáp", "siren": "báo động / sự cố",
+    "stop": "dừng / cấm", "no_entry": "cấm / không được phép", "hammer": "xử lý / xử phạt / thi hành", "money_wings": "tiền thất thoát / chi tiêu", "chart_down": "giảm / sụt giảm",
+    "battery": "năng lượng / nguồn lực", "wallet": "ví / quỹ", "lightning": "nhanh / tức thì", "printer": "in ấn / xuất báo cáo", "scroll": "văn bản pháp luật / nghị định",
+    "hospital": "y tế / bệnh viện", "school": "giáo dục / trường học", "shopping_bags": "bán lẻ / mua sắm", "gem": "giá trị / quý", "microscope": "kiểm tra kỹ / nghiên cứu",
+    "telephone": "liên hệ / hotline", "ledger": "sổ sách kế toán", "input_numbers": "nhập số liệu / dãy số / mã số", "open_folder": "mở hồ sơ / lưu trữ"}
+
+DESCRIPTIONS.update({k: v for k, v in EXTRA.items() if k not in DESCRIPTIONS})
+
 FREE = {"person", "worker", "boss", "people", "desk", "robot", "chip", "brick", "gate", "truck", "rocket", "bulb", "star", "key", "lock"}   # nhân vật / vật lớn đứng tự do; còn lại đặt trong ô nền tối
 
 TILE = {"fill": PANEL, "border": (52, 56, 70)}                # màu ô nền bo góc — đổi theo giao diện (chủ đề) của từng clip
@@ -525,7 +574,7 @@ _tiles = {}
 
 def tile(name: str, size: int, color=None):
     """Biểu tượng đặt trong ô vuông tối bo góc có viền mờ (như logo ứng dụng trong clip mẫu); nhân vật / vật lớn đứng tự do không có ô."""
-    if name in FREE:
+    if name in FREE or name in _load_pack():
         return icon(name, size, color)
     key = (name, size, tuple(color) if color else None, tuple(TILE["fill"]), tuple(TILE["border"]))
     if key not in _tiles:
@@ -543,6 +592,8 @@ def tile(name: str, size: int, color=None):
 
 def icon(name: str, size: int, color=None):
     """Ảnh RGBA size x size của biểu tượng (có đệm bóng nhẹ không — để dễ ghép). Tên lạ → khung vuông có chữ cái đầu."""
+    if name in _load_pack():
+        return _pack_icon(name, size)
     key = (name, size, tuple(color) if color else None)
     if key not in _cache:
         c = _C(size)
@@ -609,7 +660,7 @@ def idle(name: str, im: Image.Image, tt: float, ph: float = 0.0) -> Image.Image:
 
 def anim_icon(name: str, size: int, color=None, tt: float = 0.0, ph: float = 0.0):
     """Khung hình của biểu tượng đang 'sống': vật tự do chuyển động cả hình; vật trong ô nền thì ô đứng yên, hình bên trong cử động."""
-    if name in FREE:
+    if name in FREE or name in _load_pack():
         return idle(name, icon(name, size, color), tt, ph)
     inner = icon(name, int(size * 0.64), color)
     fr = idle(name, inner, tt, ph)

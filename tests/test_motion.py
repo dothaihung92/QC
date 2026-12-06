@@ -33,12 +33,13 @@ def client(tmp_path, monkeypatch):
 
 
 def test_every_icon_draws_and_unknown_names_fall_back():
-    assert len(MI.ICONS) >= 45 and set(MI.ICONS) == set(MI.DESCRIPTIONS)
-    for name in MI.ICONS:
+    assert len(MI.ICONS) >= 45 and set(MI.ICONS) <= set(MI.DESCRIPTIONS) and set(MI.DESCRIPTIONS) == set(MI.ICONS) | set(MI.EXTRA) | MI.pack_names() and len(MI.DESCRIPTIONS) >= 90
+    for name in MI.DESCRIPTIONS:
         im = MI.icon(name, 64)
         assert im.size == (64, 64) and im.getchannel("A").getbbox() is not None, name
     assert MI.icon("khong-co", 64).getchannel("A").getbbox() is not None
-    assert MI.icon("check", 64, MI.BLUE).getpixel((8, 32))[2] > 150 and MI.icon("check", 64).getpixel((8, 32))[1] > 150          # màu tùy chọn được áp dụng
+    assert list(MI.icon("chip", 64, MI.RED).getdata()) != list(MI.icon("chip", 64, MI.BLUE).getdata())          # màu tùy chọn áp dụng cho biểu tượng tự vẽ (bộ vẽ sẵn có màu riêng)
+    assert "handshake" in MI.pack_names() and MI.icon("handshake", 96).size == (96, 96) and MI.tile("handshake", 96).size == (96, 96)
 
 
 def test_clean_motion_normalizes_ai_output():
@@ -130,7 +131,7 @@ def test_gate_lets_good_items_through_and_stops_bad_ones():
     left = _bg_count(late, (0, 0, int(960 * 0.4), 540))
     assert right > 200 and left < right + 4000                                       # vật hợp lệ đã sang bên phải cổng
     mid = _frame("gate", raw, 7.0)
-    assert any(abs(mid.getpixel((x, y))[0] - MI.RED[0]) < 20 and abs(mid.getpixel((x, y))[1] - MI.RED[1]) < 20 for x in range(200, 700, 3) for y in range(150, 400, 3))   # dấu ✗ đỏ của vật bị chặn
+    assert any(mid.getpixel((x, y))[0] > 200 and mid.getpixel((x, y))[1] < 110 and mid.getpixel((x, y))[2] < 150 for x in range(200, 700, 3) for y in range(150, 400, 3))   # dấu ✗ đỏ của vật bị chặn
 
 
 def test_compare_bars_grow():

@@ -80,7 +80,9 @@ ALIASES = {"tax": "percent", "money": "coins", "user": "person", "company": "bui
            "app": "terminal", "code": "terminal", "error": "bug", "fine": "warning", "penalty": "warning", "ok": "check", "yes": "check", "no": "cross",
            "customer": "boss", "client": "boss", "staff": "people", "team": "people", "office": "building", "tax_office": "building", "idea": "bulb",
            "email": "mail", "speed": "gauge", "fast": "rocket", "delete": "trash", "search": "magnifier", "approve": "stamp", "inspector": "worker",
-           "accountant": "person", "cash": "banknote", "invoice_paper": "invoice", "data": "database", "pc": "computer"}
+           "accountant": "person", "cash": "banknote", "invoice_paper": "invoice", "data": "database", "pc": "computer",
+           "law": "scroll", "regulation": "scroll", "decree": "scroll", "goal": "target", "deal": "handshake", "contract": "handshake", "announce": "megaphone", "global": "globe",
+           "import": "airplane", "export": "airplane", "household": "house", "id": "id_card", "tax_code": "id_card", "wait": "hourglass", "urgent": "fire", "like": "thumbs_up"}
 MAX_NODES = {"title": 1, "pair": 2, "flow": 5, "balance": 2, "gate": 4, "hub": 6, "grid": 1, "compare": 2, "stack": 5, "graph": 6, "stat": 1}
 MIN_NODES = {"title": 1, "pair": 2, "flow": 2, "balance": 2, "gate": 2, "hub": 2, "grid": 0, "compare": 2, "stack": 2, "graph": 3, "stat": 1}
 
@@ -124,7 +126,7 @@ NỘI DUNG:
 
 def _icon(name) -> str:
     n = re.sub(r"[^a-z_]", "", str(name or "").lower().replace("-", "_").replace(" ", "_"))
-    return n if n in MI.ICONS else ALIASES.get(n, "box")
+    return n if n in MI.DESCRIPTIONS else ALIASES.get(n, "box")
 
 
 def clean_motion(raw: dict) -> dict:

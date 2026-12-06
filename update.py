@@ -56,6 +56,7 @@ FILES = [
     "app/newslook.py",
     "app/motion.py",
     "app/motionicons.py",
+    "app/motion_icons.zip",
     "app/imgsearch.py",
     "app/themes.py",
     "app/formats.py",
