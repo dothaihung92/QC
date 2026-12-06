@@ -517,6 +517,8 @@ DESCRIPTIONS = {
 
 FREE = {"person", "worker", "boss", "people", "desk", "robot", "chip", "brick", "gate", "truck", "rocket", "bulb", "star", "key", "lock"}   # nhân vật / vật lớn đứng tự do; còn lại đặt trong ô nền tối
 
+TILE = {"fill": PANEL, "border": (52, 56, 70)}                # màu ô nền bo góc — đổi theo giao diện (chủ đề) của từng clip
+
 _cache = {}
 _tiles = {}
 
@@ -525,13 +527,13 @@ def tile(name: str, size: int, color=None):
     """Biểu tượng đặt trong ô vuông tối bo góc có viền mờ (như logo ứng dụng trong clip mẫu); nhân vật / vật lớn đứng tự do không có ô."""
     if name in FREE:
         return icon(name, size, color)
-    key = (name, size, tuple(color) if color else None)
+    key = (name, size, tuple(color) if color else None, tuple(TILE["fill"]), tuple(TILE["border"]))
     if key not in _tiles:
         S2 = 3
         n = size * S2
         im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
         d = ImageDraw.Draw(im)
-        d.rounded_rectangle((0, 0, n - 1, n - 1), radius=int(n * 0.22), fill=PANEL + (255,), outline=(52, 56, 70, 255), width=max(2, S2))
+        d.rounded_rectangle((0, 0, n - 1, n - 1), radius=int(n * 0.22), fill=tuple(TILE["fill"]) + (255,), outline=tuple(TILE["border"]) + (255,), width=max(2, S2))
         ic = icon(name, int(size * 0.64), color)
         ic = ic.resize((ic.width * S2, ic.height * S2), Image.LANCZOS)
         im.paste(ic, ((n - ic.width) // 2, (n - ic.height) // 2), ic)
@@ -555,3 +557,70 @@ def icon(name: str, size: int, color=None):
                 fn(c)
         _cache[key] = c.done(size)
     return _cache[key].copy()
+
+
+
+# ---------------------------------------------------------------- chuyển động nhẹ của từng biểu tượng (idle)
+
+def idle(name: str, im: Image.Image, tt: float, ph: float = 0.0) -> Image.Image:
+    """Biểu tượng 'sống': bánh răng quay, chuông lắc, tên lửa rung, kính lúp quét, con bọ ngọ nguậy, khiên / khóa đập nhịp, tiền nảy... → ảnh RGBA (lớn hơn một chút để không bị cắt góc)."""
+    import math
+    w, h = im.size
+    pad = int(max(w, h) * 0.18)
+    can = Image.new("RGBA", (w + pad * 2, h + pad * 2), (0, 0, 0, 0))
+    ox = oy = 0.0
+    ang = 0.0
+    sc = 1.0
+    if name == "gear":
+        ang = -tt * 45
+    elif name == "bell":
+        ang = 16 * math.sin(tt * 7 + ph) * (0.5 + 0.5 * math.sin(tt * 1.3))
+    elif name == "magnifier":
+        ox, oy = 0.08 * w * math.cos(tt * 2.2 + ph), 0.08 * h * math.sin(tt * 2.2 + ph)
+    elif name == "rocket":
+        oy = -0.06 * h * math.sin(tt * 4 + ph)
+        ox = 0.015 * w * math.sin(tt * 23)
+    elif name == "bug":
+        ang = 9 * math.sin(tt * 9 + ph)
+    elif name == "warning":
+        ang = 7 * math.sin(tt * 16) * max(0.0, math.sin(tt * 2.1))
+        sc = 1 + 0.05 * math.sin(tt * 4)
+    elif name in ("shield", "lock", "safe", "check", "stamp", "key", "percent"):
+        sc = 1 + 0.06 * math.sin(tt * 3.4 + ph)
+    elif name in ("coins", "banknote", "box", "cart", "truck", "mail", "invoice", "document", "folder"):
+        oy = -0.045 * h * abs(math.sin(tt * 2.6 + ph))
+    elif name in ("clock", "calendar", "gauge"):
+        ang = 5 * math.sin(tt * 2 + ph)
+    elif name in ("bulb", "star"):
+        sc = 1 + 0.08 * (0.5 + 0.5 * math.sin(tt * 4 + ph))
+        ang = 4 * math.sin(tt * 1.7)
+    elif name in ("person", "worker", "boss", "people", "desk", "robot"):
+        oy = -0.025 * h * math.sin(tt * 3 + ph)
+        sc = 1 + 0.012 * math.sin(tt * 5)
+    else:
+        sc = 1 + 0.035 * math.sin(tt * 2.6 + ph)
+    if sc != 1.0:
+        im = im.resize((max(1, int(w * sc)), max(1, int(h * sc))), Image.BILINEAR)
+    can.paste(im, (int((can.width - im.width) / 2 + ox), int((can.height - im.height) / 2 + oy)), im)
+    if ang:
+        can = can.rotate(ang, resample=Image.BICUBIC)
+    return can
+
+
+def anim_icon(name: str, size: int, color=None, tt: float = 0.0, ph: float = 0.0):
+    """Khung hình của biểu tượng đang 'sống': vật tự do chuyển động cả hình; vật trong ô nền thì ô đứng yên, hình bên trong cử động."""
+    if name in FREE:
+        return idle(name, icon(name, size, color), tt, ph)
+    inner = icon(name, int(size * 0.64), color)
+    fr = idle(name, inner, tt, ph)
+    # xóa hình tĩnh bên trong ô: vẽ lại ô không có hình rồi dán hình động lên
+    key = ("empty", size, tuple(TILE["fill"]), tuple(TILE["border"]))
+    if key not in _tiles:
+        S2 = 3
+        n = size * S2
+        im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+        ImageDraw.Draw(im).rounded_rectangle((0, 0, n - 1, n - 1), radius=int(n * 0.22), fill=tuple(TILE["fill"]) + (255,), outline=tuple(TILE["border"]) + (255,), width=max(2, S2))
+        _tiles[key] = im.resize((size, size), Image.LANCZOS)
+    base = _tiles[key].copy()
+    base.paste(fr, ((size - fr.width) // 2, (size - fr.height) // 2), fr)
+    return base

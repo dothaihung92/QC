@@ -18,6 +18,50 @@ from . import motionicons as MI
 from . import video as V
 
 SIZES = {"doc": (540, 960), "ngang": (960, 540)}
+
+# Giao diện (chủ đề màu) — mỗi bài viết một giao diện khác nhau: nền chuyển màu + vầng sáng + màu nhấn (a1 = đường nối/tiêu đề/từ khóa, a2 = điểm nhấn thứ hai).
+THEMES = {
+    "ocean": {"bg": ((14, 24, 40), (8, 12, 22)), "glow": ((40, 120, 210), (30, 190, 175)), "a1": (86, 196, 232), "a2": (244, 176, 74), "tile": (22, 34, 52), "border": (52, 84, 118), "mood": "tài chính, thuế, doanh nghiệp, quy định, tin cậy"},
+    "sunset": {"bg": ((30, 18, 36), (15, 10, 22)), "glow": ((226, 92, 112), (244, 152, 62)), "a1": (246, 132, 98), "a2": (252, 204, 96), "tile": (42, 27, 50), "border": (92, 58, 100), "mood": "thay đổi, ưu đãi, nhắc nhở, tin nóng"},
+    "forest": {"bg": ((10, 26, 24), (7, 15, 15)), "glow": ((40, 172, 112), (164, 212, 72)), "a1": (98, 216, 152), "a2": (240, 204, 84), "tile": (18, 42, 38), "border": (44, 96, 80), "mood": "tăng trưởng, tiết kiệm, bền vững, hướng dẫn từng bước"},
+    "royal": {"bg": ((20, 15, 42), (10, 8, 24)), "glow": ((124, 82, 232), (232, 172, 72)), "a1": (172, 134, 255), "a2": (248, 198, 94), "tile": (31, 25, 62), "border": (80, 66, 134), "mood": "công nghệ, phần mềm, chuyển đổi số, cao cấp"},
+    "ember": {"bg": ((30, 15, 12), (15, 8, 8)), "glow": ((232, 82, 52), (252, 162, 52)), "a1": (255, 140, 86), "a2": (255, 210, 102), "tile": (46, 27, 22), "border": (108, 62, 50), "mood": "rủi ro, phạt, cảnh báo, hạn chót gấp"},
+    "mono": {"bg": ((19, 20, 26), (14, 15, 19)), "glow": ((72, 84, 118), (116, 72, 62)), "a1": (226, 124, 78), "a2": (110, 184, 232), "tile": (28, 30, 38), "border": (52, 56, 70), "mood": "giải thích kỹ thuật, trung tính"},
+}
+
+
+class _Theme:
+    """Giao diện đang dùng (đặt bằng set_theme trước khi dựng clip)."""
+    name = "mono"
+    bg0 = bg1 = glow0 = glow1 = a1 = a2 = tile = tile2 = border = (0, 0, 0)
+    deco = "dots"
+
+
+THEME = _Theme()
+
+
+def pick_theme(name: str = "", seed: str = "") -> str:
+    """Tên giao diện hợp lệ: theo AI chọn; không có thì chọn theo nội dung bài (cùng bài → cùng giao diện, khác bài → khác giao diện)."""
+    name = str(name or "").strip().lower()
+    if name in THEMES:
+        return name
+    keys = list(THEMES)
+    return keys[sum(ord(c) * (i + 1) for i, c in enumerate(str(seed))) % len(keys)]
+
+
+def set_theme(name: str, seed: str = ""):
+    name = pick_theme(name, seed)
+    t = THEMES[name]
+    THEME.name = name
+    THEME.bg0, THEME.bg1 = t["bg"]
+    THEME.glow0, THEME.glow1 = t["glow"]
+    THEME.a1, THEME.a2, THEME.tile, THEME.border = t["a1"], t["a2"], t["tile"], t["border"]
+    THEME.tile2 = tuple(min(255, int(c * 1.35) + 6) for c in t["tile"])
+    THEME.deco = ("dots", "diag", "grid")[sum(ord(c) for c in (str(seed) + name)) % 3]            # kiểu hoa văn nền cũng khác theo bài
+    MI.TILE["fill"], MI.TILE["border"] = t["tile"], t["border"]
+
+
+set_theme("mono")
 LAYOUTS = {
     "title": "Mở đầu / chốt ý: một biểu tượng lớn + tên (nodes: 1)",
     "pair": "Hai thứ nối với nhau, có vật chạy từ A sang B (nodes: 2; token = biểu tượng vật chạy)",
@@ -28,6 +72,7 @@ LAYOUTS = {
     "grid": "Dãy ô số / ô dữ liệu (cells = ['7','42',...]; highlight = [chỉ số ô nổi bật]; nodes[0] = nhãn/biểu tượng đầu dãy, tùy chọn)",
     "compare": "Hai thanh so sánh (nodes: 2; values = [số 0-100, số 0-100]; unit)",
     "stack": "Các lớp xếp chồng (nodes: 2–5, từ trên xuống; highlight = [chỉ số lớp nổi bật])",
+    "stat": "MỘT CON SỐ LỚN chạy đếm lên trong vòng tròn tiến độ (nodes: 1 = biểu tượng + nhãn; number = \"30\" chỉ chữ số; unit = \"%\" hoặc \"triệu\"...) — dùng khi bài nhấn mạnh mức thuế, tỷ lệ, số tiền, hạn nộp",
     "graph": "SƠ ĐỒ nút nối bằng đường cong mảnh như bản vẽ kiến trúc (nodes: 3–6; links = [{\"from\":0,\"to\":1,\"kind\":\"flow|talk|bad\"}]; kind bad = đường bị cản, hiện các dấu ✗) — ƯU TIÊN dùng khi giải thích quan hệ giữa nhiều thứ",
 }
 ALIASES = {"tax": "percent", "money": "coins", "user": "person", "company": "building", "bank": "building", "file": "document", "doc": "document",
@@ -36,8 +81,8 @@ ALIASES = {"tax": "percent", "money": "coins", "user": "person", "company": "bui
            "customer": "boss", "client": "boss", "staff": "people", "team": "people", "office": "building", "tax_office": "building", "idea": "bulb",
            "email": "mail", "speed": "gauge", "fast": "rocket", "delete": "trash", "search": "magnifier", "approve": "stamp", "inspector": "worker",
            "accountant": "person", "cash": "banknote", "invoice_paper": "invoice", "data": "database", "pc": "computer"}
-MAX_NODES = {"title": 1, "pair": 2, "flow": 5, "balance": 2, "gate": 4, "hub": 6, "grid": 1, "compare": 2, "stack": 5, "graph": 6}
-MIN_NODES = {"title": 1, "pair": 2, "flow": 2, "balance": 2, "gate": 2, "hub": 2, "grid": 0, "compare": 2, "stack": 2, "graph": 3}
+MAX_NODES = {"title": 1, "pair": 2, "flow": 5, "balance": 2, "gate": 4, "hub": 6, "grid": 1, "compare": 2, "stack": 5, "graph": 6, "stat": 1}
+MIN_NODES = {"title": 1, "pair": 2, "flow": 2, "balance": 2, "gate": 2, "hub": 2, "grid": 0, "compare": 2, "stack": 2, "graph": 3, "stat": 1}
 
 PROMPT = """Bạn là biên tập viên video HOẠT HỌA GIẢI THÍCH (kiểu kênh giải thích công nghệ trên YouTube: nền tối, nhân vật và biểu tượng phẳng, mỗi cảnh MỘT hình ẩn dụ đơn giản)
 cho một công ty dịch vụ kế toán - thuế ở Việt Nam. Nhiệm vụ: biến nội dung dưới đây thành clip khoảng {seconds} giây, gồm đúng {n} cảnh, ĐƠN GIẢN – DỄ HIỂU cho người không chuyên.
@@ -56,6 +101,9 @@ HÌNH CHO TỪNG CẢNH (phần mềm sẽ tự vẽ theo mô tả của bạn):
 - Tuỳ bố cục thêm: "token" (biểu tượng vật di chuyển, vd "invoice"), "heavy" (left/right/equal), "verdicts" (["ok","bad",...] cùng số với nodes), "checker" (biểu tượng người kiểm tra ở cổng, vd "worker"),
   "cells" (các ô số, tối đa 9), "highlight" (chỉ số bắt đầu từ 0), "values" (hai số 0–100) và "unit" (vd "%").
 - Với "graph": "links" liệt kê các đường nối (chỉ số node bắt đầu từ 0): "flow" = dữ liệu/việc chảy từ A sang B, "talk" = trao đổi/ra lệnh, "bad" = đường bị cản trở/lỗi (hiện dấu ✗). Bắt đầu từ node trung tâm hoặc nhân vật; mỗi node mới hiện ra thì đường nối nó cũng vẽ ra theo. Nhãn node chỉ MỘT-HAI chữ (như "Rust", "AI agent", "An toàn").
+- "theme" (một giá trị cho CẢ clip, đặt ở ngoài cùng cạnh "title"): giao diện màu hợp chủ đề bài — chọn đúng 1 trong:
+{themes}
+- CHỌN BỐ CỤC THEO NỘI DUNG, không theo khuôn mẫu: quy trình / các bước → "flow" hoặc "graph"; so sánh trước–sau, hơn–kém → "compare" hoặc "balance"; danh sách điều kiện / việc cần làm → "stack"; một dãy số, mã, kỳ → "grid"; kiểm tra đúng–sai, hợp lệ → "gate"; nhiều bên liên quan → "hub" hoặc "graph"; mở đầu / chốt ý → "title". Mỗi bài phải ra một bộ cảnh KHÁC nhau tùy nội dung của nó.
 - "title": nhãn nhỏ ở đầu cảnh (tối đa 4 từ) hoặc "".
 - "steps": chia lời đọc thành 2–4 đoạn liên tiếp; mỗi đoạn {{"say": "đoạn lời đọc (cắt nguyên văn từ narration, theo thứ tự)", "show": [chỉ số nodes bắt đầu từ 0 sẽ HIỆN RA khi đọc tới đoạn đó]}}. Mọi node phải xuất hiện trong một đoạn.
 - Nhãn ngắn, KHÔNG chép nguyên câu; đúng tiếng Việt có dấu.
@@ -63,7 +111,7 @@ HÌNH CHO TỪNG CẢNH (phần mềm sẽ tự vẽ theo mô tả của bạn):
 BIỂU TƯỢNG ĐƯỢC DÙNG (tên: ý nghĩa):
 {icons}
 
-Trả về DUY NHẤT JSON: {{"title": "tiêu đề clip ngắn", "description": "2-3 câu mô tả đăng kèm, không emoji, không link",
+Trả về DUY NHẤT JSON: {{"title": "tiêu đề clip ngắn", "theme": "ocean", "description": "2-3 câu mô tả đăng kèm, không emoji, không link",
  "scenes": [{{"narration": "...", "source": "câu trích nguyên văn từ NỘI DUNG", "title": "", "layout": "flow", "nodes": [{{"icon": "invoice", "label": "Hóa đơn"}}, {{"icon": "worker", "label": "Cơ quan thuế"}}], "token": "invoice",
  "steps": [{{"say": "...", "show": [0]}}, {{"say": "...", "show": [1]}}]}}]}}
 
@@ -99,7 +147,10 @@ def clean_motion(raw: dict) -> dict:
     if not nodes and layout != "grid":
         nodes = [{"icon": "bulb", "label": "", "color": "", "note": ""}]
     n = len(nodes)
-    out = {"layout": layout, "nodes": nodes, "title": str(raw.get("title", "")).strip()[:40], "token": _icon(raw.get("token") or "document"),
+    number = re.sub(r"\D", "", str(raw.get("number", "")))[:9]
+    if layout == "stat" and not number:                           # không có con số để nhấn mạnh → chỉ còn là cảnh nhấn ý
+        layout = "title"
+    out = {"layout": layout, "number": number, "nodes": nodes, "title": str(raw.get("title", "")).strip()[:40], "token": _icon(raw.get("token") or "document"),
            "checker": _icon(raw.get("checker") or "worker"),
            "heavy": raw.get("heavy") if raw.get("heavy") in ("left", "right", "equal") else "left",
            "callout": str(raw.get("callout", "")).strip()[:28]}
@@ -116,6 +167,7 @@ def clean_motion(raw: dict) -> dict:
     while len(out["values"]) < 2:
         out["values"].append(60)
     out["unit"] = str(raw.get("unit", ""))[:4]
+    out["theme"] = str(raw.get("theme", "")).strip().lower() if str(raw.get("theme", "")).strip().lower() in THEMES else ""
     links = []
     for lk in raw.get("links") or []:
         if isinstance(lk, dict) and str(lk.get("from", "")).lstrip("-").isdigit() and str(lk.get("to", "")).lstrip("-").isdigit():
@@ -176,7 +228,8 @@ def make_script(text: str, seconds: int, cfg: dict) -> dict:
     per = total / n
     layouts = "\n".join(f'  • "{k}": {v}' for k, v in LAYOUTS.items())
     icons = "\n".join(f"  {k}: {v}" for k, v in MI.DESCRIPTIONS.items())
-    prompt = PROMPT.format(seconds=seconds, n=n, lo=max(18, int(per * 0.75)), hi=int(per * 1.25), layouts=layouts, icons=icons, text=text[:12000])
+    themes = "\n".join(f'  • "{k}": {v["mood"]}' for k, v in THEMES.items())
+    prompt = PROMPT.format(seconds=seconds, n=n, lo=max(18, int(per * 0.75)), hi=int(per * 1.25), layouts=layouts, icons=icons, themes=themes, text=text[:12000])
     best = None
     for _ in range(3):
         try:
@@ -201,6 +254,9 @@ def make_script(text: str, seconds: int, cfg: dict) -> dict:
         raise V.VideoError("AI không trả về kịch bản hợp lệ, thử lại")
     out, scenes, _ = best
     title = str(out.get("title", "")).strip()[:200]
+    theme = pick_theme(out.get("theme"), title + text[:300])               # AI chọn theo chủ đề; không hợp lệ thì chọn theo nội dung bài → mỗi bài một giao diện
+    for sc in scenes:
+        sc["motion"]["theme"] = theme
     for k, sc in enumerate(scenes):
         why = grounding(sc, text)
         if why:
@@ -318,7 +374,7 @@ def _node_img(ctx: Ctx, nd: dict, size: int, above=False, label_k=0.046):
         return ic, 0.0
     tx = ctx.text(nd["label"], label_k, MI.WHITE, maxw=int(size * 2.0))
     pill = Image.new("RGBA", (tx.width + 14, tx.height), (0, 0, 0, 0))                       # nền tối sau chữ: đường nối đi ngang qua bị cắt gọn, chữ luôn rõ
-    ImageDraw.Draw(pill).rounded_rectangle((0, 2, pill.width - 1, pill.height - 3), radius=pill.height // 3, fill=MI.BG + (235,))
+    ImageDraw.Draw(pill).rounded_rectangle((0, 2, pill.width - 1, pill.height - 3), radius=pill.height // 3, fill=THEME.bg1 + (235,))
     pill.alpha_composite(tx, (7, 0))
     tx = pill
     im = Image.new("RGBA", (max(size, tx.width), size + tx.height + 8), (0, 0, 0, 0))
@@ -348,13 +404,21 @@ def _bubble(ctx: Ctx, text: str):
     return im
 
 
-def _notes(items, ctx, nodes, pos, sizes, rt):
+def _notes(items, ctx, nodes, pos, sizes, rt, lift=None, side=None):
     """Bóng thoại của các nhân vật có 'note' (hiện sau khi nhân vật xuất hiện)."""
     for k, nd in enumerate(nodes):
         if nd.get("note") and k < len(pos):
             b = _bubble(ctx, nd["note"])
             sz = sizes[k] if isinstance(sizes, list) else sizes
-            items.append(Item(b, pos[k][0], pos[k][1] - sz * 0.5 - b.height / 2 - 6, rt[k] + 0.5, fx="pop", z=5, bob=2.5, phase=k))
+            if side and side(k):                                            # nhãn nằm trên biểu tượng: đặt bóng thoại bên cạnh (phải, hoặc trái nếu hết chỗ)
+                bx = pos[k][0] + sz * 0.5 + b.width / 2 + 10
+                if bx + b.width / 2 > ctx.W - 6:
+                    bx = pos[k][0] - sz * 0.5 - b.width / 2 - 10
+                bx = min(max(bx, b.width / 2 + 6), ctx.W - b.width / 2 - 6)
+                items.append(Item(b, bx, max(b.height / 2 + 6, pos[k][1] - sz * 0.15), rt[k] + 0.5, fx="pop", z=5, bob=2.5, phase=k))
+                continue
+            up = (lift(k) if lift else 0)
+            items.append(Item(b, pos[k][0], pos[k][1] - sz * 0.5 - b.height / 2 - 6 - up, rt[k] + 0.5, fx="pop", z=5, bob=2.5, phase=k))
 
 
 def _arrow(p0, p1, color=MI.LINE, w=5, dashed=False, head=16, phase=0.0):
@@ -391,7 +455,6 @@ def _flow_arrow(a, b, t_in, color=MI.LINE, w=5, head=16, z=-1):
     return Item(None, 0, 0, t_in, render=r, z=z)
 
 
-LINK_COLORS = {"flow": (226, 124, 78), "talk": (110, 184, 232), "bad": (110, 184, 232)}
 
 
 def _link(a, b, t_in, kind="flow", bend=0.18, w=3, z=-1, sign=1):
@@ -403,7 +466,7 @@ def _link(a, b, t_in, kind="flow", bend=0.18, w=3, z=-1, sign=1):
     pad = 18
     bx0, by0 = int(min(p[0] for p in pts) - pad), int(min(p[1] for p in pts) - pad)
     bw, bh = int(max(p[0] for p in pts) + pad) - bx0, int(max(p[1] for p in pts) + pad) - by0
-    col = LINK_COLORS.get(kind, MI.ORANGE)
+    col = THEME.a2 if kind in ("talk", "bad") else THEME.a1
 
     def at(u):
         k = u * 40
@@ -453,7 +516,7 @@ def _panel(ctx: Ctx, box, t_in=0.05):
     w, h = int(x1 - x0), int(y1 - y0)
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    d.rounded_rectangle((0, 0, w - 1, h - 1), radius=int(ctx.u * 0.045), fill=MI.PANEL + (140,), outline=MI.LINE + (70,), width=2)
+    d.rounded_rectangle((0, 0, w - 1, h - 1), radius=int(ctx.u * 0.045), fill=THEME.tile + (150,), outline=THEME.border + (110,), width=2)
     return Item(im, (x0 + x1) / 2, (y0 + y1) / 2, t_in, fx="pop", z=-6)
 
 
@@ -464,14 +527,14 @@ def _axis(ctx: Ctx, n: int):
     if ctx.land:
         m = ctx.W * 0.15
         return [(m + (ctx.W - 2 * m) * k / (n - 1), ctx.H * 0.5) for k in range(n)]
-    m = ctx.H * 0.2
-    return [(ctx.W / 2, m + (ctx.H - 2 * m) * k / (n - 1)) for k in range(n)]
+    m = ctx.H * 0.16
+    return [(ctx.W / 2, m + (ctx.H * 0.78 - 2 * m + ctx.H * 0.1) * k / (n - 1)) for k in range(n)]
 
 
 def _isize(ctx: Ctx, n: int) -> int:
     if ctx.land:
         return int(ctx.isz * (1.0 if n <= 3 else 0.82 if n == 4 else 0.68))
-    return int(ctx.isz * (0.95 if n <= 3 else 0.78))
+    return int(ctx.isz * (0.95 if n <= 3 else 0.62 if n >= 5 else 0.72))
 
 
 def _poly_pos(pts, u):
@@ -483,14 +546,70 @@ def _poly_pos(pts, u):
     return lerp(pts[k][0], pts[k + 1][0], f), lerp(pts[k][1], pts[k + 1][1], f)
 
 
+_halos = {}
+
+
+def _halo(size: int, color):
+    """Vầng sáng mờ phía sau nút (làm hình nổi bật hơn trên nền tối)."""
+    key = (size, tuple(color))
+    if key not in _halos:
+        d = int(size * 2.1)
+        g = Image.radial_gradient("L").resize((d, d)).point(lambda v: int(max(0, 255 - v * 1.3) * 0.22))
+        im = Image.new("RGBA", (d, d), tuple(color) + (0,))
+        im.putalpha(g)
+        _halos[key] = im
+    return _halos[key]
+
+
+def _node(ctx: Ctx, nd: dict, size: int, pos, t_in: float, label="below", z=2, phase=0.0, label_k=0.046, halo=True):
+    """Một nút của sơ đồ: vầng sáng + biểu tượng 'sống' (bật ra có sóng lan, rồi chuyển động riêng theo loại biểu tượng) + nhãn. pos = TÂM biểu tượng.
+    label: below | above | none."""
+    cx, cy = pos
+    color = MI.COLORS.get(nd.get("color")) if nd.get("color") else None
+    name = nd["icon"]
+    items = []
+    if halo:
+        hl = _halo(size, THEME.a1)
+        items.append(Item(hl, cx, cy, t_in, z=z - 1))
+
+    def icon_r(t, name=name, color=color):
+        tt = t - t_in
+        k = tt / 0.5
+        im = MI.anim_icon(name, size, color, max(0.0, tt), phase)
+        if k < 1.0:
+            sc = max(0.05, 0.3 + 0.7 * back(k))
+            im = im.resize((max(1, int(im.width * sc)), max(1, int(im.height * sc))), Image.BILINEAR)
+            im = _fade(im, ease(k * 1.6))
+            return im, cx, cy
+        return im, cx, cy + 3 * math.sin(tt * 2.4 + phase)
+    items.append(Item(None, 0, 0, t_in, render=icon_r, z=z))
+
+    def ring_r(t):
+        k = (t - t_in) / 0.7
+        if k >= 1.0:
+            return None
+        r = size * (0.45 + 0.7 * ease(k))
+        im = Image.new("RGBA", (int(r * 2 + 8), int(r * 2 + 8)), (0, 0, 0, 0))
+        ImageDraw.Draw(im).ellipse((4, 4, im.width - 5, im.height - 5), outline=THEME.a1 + (int(200 * (1 - k)),), width=3)
+        return im, cx, cy
+    items.append(Item(None, 0, 0, t_in, render=ring_r, z=z - 1))
+    if nd.get("label") and label != "none":
+        tx = ctx.text(nd["label"], label_k, MI.WHITE, maxw=int(size * 2.0))
+        pill = Image.new("RGBA", (tx.width + 14, tx.height), (0, 0, 0, 0))
+        ImageDraw.Draw(pill).rounded_rectangle((0, 2, pill.width - 1, pill.height - 3), radius=pill.height // 3, fill=THEME.bg1 + (225,))
+        pill.alpha_composite(tx, (7, 0))
+        dy = (size / 2 + pill.height / 2 + 2) * (-1 if label == "above" else 1)
+        items.append(Item(pill, cx, cy + dy, t_in + 0.15, z=z + 1))
+    return items
+
+
 # ---- bố cục -----------------------------------------------------------------------------------------
 
 def L_title(ctx, m, rt, dur):
     nd = m["nodes"][0]
     big = int(ctx.isz * 1.5)
     cx, cy = ctx.W / 2, ctx.H * 0.42
-    ic = MI.icon(nd["icon"], big, MI.COLORS.get(nd.get("color")) if nd.get("color") else None)
-    items = [Item(ic, cx, cy, rt[0], fx="pop", z=2, bob=5)]
+    items = _node(ctx, dict(nd, label=""), big, (cx, cy), rt[0], label="none", z=2, halo=True)
     R = big * 0.95
 
     def rings(t):
@@ -499,7 +618,7 @@ def L_title(ctx, m, rt, dur):
         for k in range(3):
             ph = ((t - rt[0] + k * 0.9) % 2.7) / 2.7
             r = R * lerp(0.55, 1.15, ph)
-            col = MI.TEAL + (int(110 * (1 - ph)),)
+            col = THEME.a1 + (int(110 * (1 - ph)),)
             d.ellipse((im.width / 2 - r, im.height / 2 - r, im.width / 2 + r, im.height / 2 + r), outline=col, width=4)
         return im, cx, cy
     items.append(Item(None, 0, 0, rt[0], render=rings, z=0))
@@ -510,10 +629,12 @@ def L_title(ctx, m, rt, dur):
 
 def L_pair(ctx, m, rt, dur):
     nodes = m["nodes"]
-    pos = [(ctx.W * 0.2, ctx.H * 0.52), (ctx.W * 0.8, ctx.H * 0.52)] if ctx.land else [(ctx.W * 0.5, ctx.H * 0.27), (ctx.W * 0.5, ctx.H * 0.74)]
-    sz = int(ctx.isz * 1.1)
-    items = [Item(_labeled(ctx, nd, sz), pos[k][0], pos[k][1], rt[k], fx="pop", z=2, bob=4, phase=k * 2) for k, nd in enumerate(nodes)]
-    off = sz * 0.75
+    pos = [(ctx.W * 0.2, ctx.H * 0.5), (ctx.W * 0.8, ctx.H * 0.5)] if ctx.land else [(ctx.W * 0.5, ctx.H * 0.26), (ctx.W * 0.5, ctx.H * 0.7)]
+    sz = int(ctx.isz * 1.05)
+    items = []
+    for k, nd in enumerate(nodes):
+        items += _node(ctx, nd, sz, pos[k], rt[k], z=2, phase=k * 2)
+    off = sz * 0.62
     a = (pos[0][0] + (off if ctx.land else 0), pos[0][1] + (0 if ctx.land else off))
     b = (pos[1][0] - (off if ctx.land else 0), pos[1][1] - (0 if ctx.land else off))
     items.append(_link(a, b, rt[1] - 0.2, "flow", 0.12))
@@ -538,15 +659,17 @@ def L_pair(ctx, m, rt, dur):
 def L_flow(ctx, m, rt, dur):
     nodes, n = m["nodes"], len(m["nodes"])
     pos, sz = _axis(ctx, n), _isize(ctx, n)
-    items = [Item(_labeled(ctx, nd, sz), pos[k][0], pos[k][1], rt[k], fx="pop", z=2, bob=3.5, phase=k * 1.3) for k, nd in enumerate(nodes)]
+    items = []
+    for k, nd in enumerate(nodes):
+        items += _node(ctx, nd, sz, pos[k], rt[k], z=2, phase=k * 1.3)
     ux, uy = (1, 0) if ctx.land else (0, 1)
-    d = sz * 0.72
+    d = sz * 0.6
     for k in range(1, n):
         a = (pos[k - 1][0] + ux * d, pos[k - 1][1] + uy * d)
         b = (pos[k][0] - ux * d, pos[k][1] - uy * d)
         items.append(_link(a, b, rt[k] - 0.15, "flow", 0.16 if k % 2 else -0.16))
-    tok = MI.icon(m["token"], int(sz * 0.45))
-    lift = sz * 0.68
+    tok = MI.icon(m["token"], int(sz * 0.42))
+    lift = sz * 0.62
 
     def first(t):                                             # vật đi từ bước này sang bước kế khi bước đó hiện ra
         if t < rt[0] + 0.3 or t >= rt[-1] + 1.1:
@@ -680,26 +803,25 @@ def L_gate(ctx, m, rt, dur):
 
 def L_hub(ctx, m, rt, dur):
     nodes = m["nodes"]
-    cx, cy = ctx.W / 2, ctx.H * 0.54
-    big = int(ctx.isz * 0.8)
-    items = [Item(_labeled(ctx, nodes[0], big), cx, cy, rt[0], fx="pop", z=1, bob=3)]
+    cx, cy = ctx.W / 2, ctx.H * 0.52
+    big = int(ctx.isz * 0.85)
+    items = _node(ctx, nodes[0], big, (cx, cy), rt[0], label="below", z=2, phase=0.0)
     sats = nodes[1:]
     n = len(sats)
-    nsat = len(nodes) - 1
-    rx, ry = (ctx.W * 0.38, ctx.H * (0.28 if nsat >= 4 else 0.32)) if ctx.land else (ctx.W * 0.34, ctx.H * 0.3)
-    sz = int(ctx.isz * (0.6 if n <= 4 else 0.52))
+    rx, ry = (ctx.W * 0.38, ctx.H * (0.29 if n >= 4 else 0.32)) if ctx.land else (ctx.W * 0.34, ctx.H * 0.29)
+    sz = int(ctx.isz * (0.62 if n <= 4 else 0.52))
     pos = [(cx, cy)]
     for k, nd in enumerate(sats):
         ang = -math.pi / 2 + 2 * math.pi * k / n
         sx, sy = cx + rx * math.cos(ang), cy + ry * math.sin(ang)
         pos.append((sx, sy))
         t0 = rt[k + 1]
-        items.append(Item(_labeled(ctx, nd, sz), sx, sy, t0, fx="pop", z=1, bob=3.5, phase=k * 1.7))
-        d0 = big * 0.6
+        items += _node(ctx, nd, sz, (sx, sy), t0, label="above" if sy < cy - 5 else "below", z=2, phase=k * 1.7)
+        d0 = big * 0.58
         ux, uy = sx - cx, sy - cy
         ln = math.hypot(ux, uy) or 1
         a = (cx + ux / ln * d0, cy + uy / ln * d0)
-        b = (sx - ux / ln * sz * 0.78, sy - uy / ln * sz * 0.78)
+        b = (sx - ux / ln * sz * 0.62, sy - uy / ln * sz * 0.62)
         items.append(_link(a, b, t0 - 0.2, "flow" if k % 2 == 0 else "talk", 0.14 if k % 2 else -0.14, z=0))
     sizes = [big] + [sz] * n
     for k, nd in enumerate(nodes):                         # bóng thoại: nửa trên → phía trên nhân vật; nửa dưới → bên cạnh (không đè nhãn trung tâm)
@@ -708,11 +830,12 @@ def L_hub(ctx, m, rt, dur):
         b = _bubble(ctx, nd["note"])
         x, y = pos[k]
         if k == 0 or y < cy - 5:
-            bx, by = x, y - sizes[k] * 0.5 - b.height / 2 - 6
+            bx, by = x, y - sizes[k] * 0.5 - b.height / 2 - 30
         else:
             side = 1 if x >= cx else -1
             bx, by = x + side * (sizes[k] * 0.5 + b.width / 2 + 14), y - 6
-            bx = min(max(bx, b.width / 2 + 8), ctx.W - b.width / 2 - 8)
+            if bx < b.width / 2 + 8 or bx > ctx.W - b.width / 2 - 8:          # không đủ chỗ bên cạnh: đặt phía trên nhân vật
+                bx, by = min(max(x, b.width / 2 + 8), ctx.W - b.width / 2 - 8), y - sizes[k] * 0.5 - b.height / 2 - 8
         items.append(Item(b, bx, by, rt[k] + 0.5, fx="pop", z=5, bob=2.5, phase=k))
     return items
 
@@ -740,10 +863,10 @@ def L_grid(ctx, m, rt, dur):
             im = Image.new("RGBA", (cw + pad * 2, cw + pad * 2), (0, 0, 0, 0))
             d = ImageDraw.Draw(im)
             if glow > 0:
-                d.rounded_rectangle((pad - 6, pad - 6, cw + pad + 5, cw + pad + 5), radius=int(cw * 0.22), outline=MI.ORANGE + (int(150 * glow),), width=5)
-            d.rounded_rectangle((pad, pad, cw + pad - 1, cw + pad - 1), radius=int(cw * 0.18), fill=MI.PANEL2 + (255,), outline=(MI.ORANGE if on else MI.LINE) + (255,), width=4 if on else 2)
+                d.rounded_rectangle((pad - 6, pad - 6, cw + pad + 5, cw + pad + 5), radius=int(cw * 0.22), outline=THEME.a1 + (int(150 * glow),), width=5)
+            d.rounded_rectangle((pad, pad, cw + pad - 1, cw + pad - 1), radius=int(cw * 0.18), fill=THEME.tile2 + (255,), outline=(THEME.a1 if on else THEME.border) + (255,), width=4 if on else 2)
             f = ctx.font(0.058 if len(txt) < 4 else 0.044, black=on)
-            d.text((im.width / 2, im.height / 2), txt, font=f, fill=(MI.YELLOW if on else MI.WHITE) + (255,), anchor="mm")
+            d.text((im.width / 2, im.height / 2), txt, font=f, fill=(THEME.a2 if on else MI.WHITE) + (255,), anchor="mm")
             if scale != 1.0:
                 im = im.resize((int(im.width * scale), int(im.height * scale)), Image.BILINEAR)
             return im
@@ -769,14 +892,14 @@ def L_compare(ctx, m, rt, dur):
     nodes, vals = m["nodes"], m["values"]
     barw = ctx.W * (0.5 if ctx.land else 0.4)
     bh = int(ctx.u * 0.1)
-    sz = int(ctx.isz * 0.85)
-    ys = [ctx.H * 0.36, ctx.H * 0.68] if ctx.land else [ctx.H * 0.33, ctx.H * 0.64]
+    sz = int(ctx.isz * 0.66)
+    ys = [ctx.H * 0.34, ctx.H * 0.68] if ctx.land else [ctx.H * 0.31, ctx.H * 0.64]
     items = []
     x_icon = ctx.W * (0.15 if ctx.land else 0.18)
     x_bar = ctx.W * (0.29 if ctx.land else 0.3)
     for k, nd in enumerate(nodes[:2]):
-        items.append(Item(_labeled(ctx, nd, sz), x_icon, ys[k], rt[k], fx="pop", bob=3, phase=k * 2))
-        col = (MI.TEAL, MI.ORANGE)[k]
+        items += _node(ctx, nd, sz, (x_icon, ys[k] - ctx.u * 0.02), rt[k], z=2, phase=k * 2)
+        col = (THEME.a1, THEME.a2)[k]
         t0 = rt[k] + 0.3
         frac = vals[k] / 100.0
         txt = f"{int(vals[k])}{m['unit']}"
@@ -787,7 +910,7 @@ def L_compare(ctx, m, rt, dur):
             w = max(2, int(barw * frac * g))
             im = Image.new("RGBA", (int(barw) + 150, bh + 8), (0, 0, 0, 0))
             d = ImageDraw.Draw(im)
-            d.rounded_rectangle((0, 4, int(barw), bh + 4), radius=bh // 2, fill=MI.PANEL2 + (255,))
+            d.rounded_rectangle((0, 4, int(barw), bh + 4), radius=bh // 2, fill=THEME.tile2 + (255,))
             d.rounded_rectangle((0, 4, w, bh + 4), radius=bh // 2, fill=col + (255,))
             if g > 0.55:
                 s = back((g - 0.55) / 0.45)
@@ -815,11 +938,11 @@ def L_stack(ctx, m, rt, dur):
             im = Image.new("RGBA", (w + pad * 2, lh + pad * 2), (0, 0, 0, 0))
             d = ImageDraw.Draw(im)
             if glow > 0:
-                d.rounded_rectangle((pad - 6, pad - 6, w + pad + 5, lh + pad + 5), radius=int(lh * 0.26), outline=MI.ORANGE + (int(150 * glow),), width=5)
-            d.rounded_rectangle((pad, pad, w + pad - 1, lh + pad - 1), radius=int(lh * 0.22), fill=MI.PANEL2 + (255,), outline=(MI.ORANGE if on else MI.LINE) + (255,), width=4 if on else 2)
+                d.rounded_rectangle((pad - 6, pad - 6, w + pad + 5, lh + pad + 5), radius=int(lh * 0.26), outline=THEME.a1 + (int(150 * glow),), width=5)
+            d.rounded_rectangle((pad, pad, w + pad - 1, lh + pad - 1), radius=int(lh * 0.22), fill=THEME.tile2 + (255,), outline=(THEME.a1 if on else THEME.border) + (255,), width=4 if on else 2)
             ic = MI.icon(nd["icon"], int(lh * 0.72), MI.COLORS.get(nd.get("color")) if nd.get("color") else None)
             im.paste(ic, (pad + int(lh * 0.2), pad + int(lh * 0.14)), ic)
-            tx = ctx.text(nd["label"], 0.05, MI.YELLOW if on else MI.WHITE, maxw=int(w - lh * 1.2), align="left")
+            tx = ctx.text(nd["label"], 0.05, THEME.a2 if on else MI.WHITE, maxw=int(w - lh * 1.2), align="left")
             im.paste(tx, (pad + int(lh * 1.05), pad + (lh - tx.height) // 2), tx)
             return im
         y = y0 + k * (lh + gap)
@@ -844,42 +967,126 @@ def L_graph(ctx, m, rt, dur):
     nodes, n = m["nodes"], len(m["nodes"])
     if ctx.land:
         xs = [ctx.W * (0.13 + 0.74 * k / max(1, n - 1)) for k in range(n)]
-        pos = [(xs[k], ctx.H * (0.28 if k % 2 == 0 else 0.62)) for k in range(n)]
-        sz = int(ctx.isz * (0.78 if n <= 4 else 0.64))
+        pos = [(xs[k], ctx.H * (0.27 if k % 2 == 0 else 0.62)) for k in range(n)]
+        sz = int(ctx.isz * (0.8 if n <= 4 else 0.66))
     else:
         ys = [ctx.H * (0.13 + 0.62 * k / max(1, n - 1)) for k in range(n)]
         pos = [(ctx.W * (0.27 if k % 2 == 0 else 0.73), ys[k]) for k in range(n)]
         sz = int(ctx.isz * (0.82 if n <= 4 else 0.66))
     items = []
     for k, nd in enumerate(nodes):                                  # hàng trên: nhãn nằm trên biểu tượng; hàng dưới: nhãn nằm dưới → đường nối (đi giữa hai hàng) không đè chữ
-        img, dy = _node_img(ctx, nd, sz, above=(k % 2 == 0))
-        pos[k] = (pos[k][0], pos[k][1])
-        items.append(Item(img, pos[k][0], pos[k][1] - dy, rt[k], fx="pop", z=2, bob=3, phase=k * 1.3))
+        items += _node(ctx, nd, sz, pos[k], rt[k], label="above" if k % 2 == 0 else "below", z=2, phase=k * 1.3)
     for j, lk in enumerate(m["links"]):
         a, b = lk["from"], lk["to"]
-        p0, p1 = _edge(pos[a], pos[b], sz * 0.56)
+        p0, p1 = _edge(pos[a], pos[b], sz * 0.58)
         items.append(_link(p0, p1, max(rt[a], rt[b]) - 0.05, lk["kind"], 0.2 if j % 2 == 0 else -0.2, z=0, sign=1))
-    _notes(items, ctx, nodes, pos, sz, rt)
+    _notes(items, ctx, nodes, pos, sz, rt, side=lambda k: k % 2 == 0)
     return items
 
 
-BUILD = {"title": L_title, "pair": L_pair, "flow": L_flow, "balance": L_balance, "gate": L_gate, "hub": L_hub, "grid": L_grid, "compare": L_compare, "stack": L_stack, "graph": L_graph}
+def L_stat(ctx, m, rt, dur):
+    """Con số lớn đếm lên trong vòng tròn tiến độ; biểu tượng nảy phía trên, nhãn phía dưới."""
+    nd = m["nodes"][0]
+    target = int(m["number"] or 0)
+    unit = m["unit"]
+    cx, cy = ctx.W / 2, ctx.H * (0.47 if ctx.land else 0.45)
+    R = ctx.u * (0.23 if ctx.land else 0.26)
+    pct = min(1.0, target / 100.0) if unit.strip() == "%" else 1.0
+    t0 = rt[0]
+    items = []
+
+    def ring(t):
+        g = ease((t - t0 - 0.1) / 1.6)
+        S = 3
+        n = int((R * 2 + 40) * S)
+        im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        w = int(ctx.u * 0.035 * S)
+        box = (20 * S, 20 * S, n - 20 * S, n - 20 * S)
+        d.ellipse(box, outline=THEME.tile2 + (255,), width=w)
+        if g > 0.01 and pct > 0:
+            d.arc(box, -90, -90 + 360 * pct * g, fill=THEME.a1 + (255,), width=w)
+        return im.resize((n // S, n // S), Image.LANCZOS), cx, cy
+    items.append(Item(None, 0, 0, t0, render=ring, z=1))
+    items.append(Item(_halo(int(R * 1.5), THEME.a1), cx, cy, t0, z=0))
+
+    def number(t):
+        k = (t - t0 - 0.1) / 1.4
+        if k < 0:
+            return None
+        v = int(target * ease(k)) if k < 1 else target
+        big = ctx.text(f"{v:,}".replace(",", "."), 0.2 if len(str(target)) <= 3 else 0.14, MI.WHITE, maxw=int(R * 1.9), black=True)
+        if unit:
+            u = ctx.text(unit, 0.07, THEME.a2, maxw=int(R * 1.6), black=True)
+            im = Image.new("RGBA", (max(big.width, u.width), big.height + u.height - 6), (0, 0, 0, 0))
+            im.paste(big, ((im.width - big.width) // 2, 0), big)
+            im.paste(u, ((im.width - u.width) // 2, big.height - 6), u)
+        else:
+            im = big
+        if k < 0.25:
+            sc = max(0.1, 0.5 + 0.5 * back(k / 0.25))
+            im = _fade(im.resize((max(1, int(im.width * sc)), max(1, int(im.height * sc))), Image.BILINEAR), ease(k * 4))
+        return im, cx, cy
+    items.append(Item(None, 0, 0, t0, render=number, z=3))
+    isz = int(ctx.isz * 0.55)
+    items += _node(ctx, dict(nd, label=""), isz, (cx, cy - R - isz * 0.62), t0 + 0.2, label="none", z=2, halo=False)
+    if nd["label"]:
+        items.append(Item(ctx.text(nd["label"], 0.06, MI.WHITE, maxw=int(ctx.W * 0.8), black=True), cx, cy + R + ctx.u * 0.085, t0 + 0.9, z=3))
+    return items
+
+
+BUILD = {"title": L_title, "pair": L_pair, "flow": L_flow, "balance": L_balance, "gate": L_gate, "hub": L_hub, "grid": L_grid, "compare": L_compare, "stack": L_stack, "graph": L_graph, "stat": L_stat}
 PANELED = {"stack", "grid"}               # chỉ khung giao diện dạng danh sách mới có thẻ nền; còn lại để thoáng như clip mẫu
 
 
+def _count_parts(text: str):
+    """Tách số đầu tiên trong từ khóa (để chạy đếm lên): ('Giảm ', '30', '% thuế') hoặc None."""
+    mt = re.search(r"\d[\d.,]*", text)
+    if not mt:
+        return None
+    raw = mt.group(0).rstrip(".,")
+    digits = re.sub(r"\D", "", raw)
+    if not digits or len(digits) > 9 or (("." in raw or "," in raw) and len(raw) - len(digits) > 2):
+        return None
+    return text[:mt.start()], raw, text[mt.start() + len(raw):]
+
+
 def callout_items(ctx: Ctx, text: str, t_in: float) -> list:
-    """Cụm từ khóa lớn ở cuối khung: chữ bật ra + thanh gạch chân quét ngang."""
+    """Cụm từ khóa lớn ở cuối khung: chữ bật ra + thanh gạch chân quét ngang; số trong cụm (30%, 10 tỷ, 31/3...) chạy đếm lên từ 0."""
     q = text.rstrip().endswith("?")
-    img = ctx.text(text if q else text.upper(), 0.075, MI.YELLOW if q else MI.WHITE, maxw=int(ctx.W * 0.86), black=True)
     y = ctx.H * (0.88 if ctx.land else 0.9)
-    bar_w = img.width + 40
+    shown = text if q else text.upper()
+    final = ctx.text(shown, 0.075, THEME.a2 if q else MI.WHITE, maxw=int(ctx.W * 0.86), black=True)
+    bar_w = final.width + 40
+    parts = _count_parts(shown) if not q else None
+    if parts and parts[1].isdigit():
+        target = int(parts[1])
+
+        def r_text(t):
+            k = (t - t_in) / 0.9
+            if k < 0:
+                return None
+            v = int(target * ease(k)) if k < 1 else target
+            im = ctx.text(f"{parts[0]}{v}{parts[2]}", 0.075, MI.WHITE, maxw=int(ctx.W * 0.9), black=True)
+            if k < 0.35:
+                sc = max(0.1, 0.5 + 0.5 * back(k / 0.35))
+                im = _fade(im.resize((max(1, int(im.width * sc)), max(1, int(im.height * sc))), Image.BILINEAR), ease(k * 3))
+            return im, ctx.W / 2, y
+        first = Item(None, 0, 0, t_in, render=r_text, z=6)
+    else:
+        first = Item(final, ctx.W / 2, y, t_in, fx="pop", z=6)
 
     def bar(t):
         g = ease((t - t_in - 0.15) / 0.5)
         im = Image.new("RGBA", (bar_w, 10), (0, 0, 0, 0))
-        ImageDraw.Draw(im).rounded_rectangle((0, 0, max(2, int(bar_w * g)), 9), radius=5, fill=MI.ORANGE + (255,))
-        return im, ctx.W / 2 - bar_w / 2 + im.width / 2, y + img.height / 2 + 8
-    return [Item(img, ctx.W / 2, y, t_in, fx="pop", z=6), Item(None, 0, 0, t_in, render=bar, z=6)]
+        ImageDraw.Draw(im).rounded_rectangle((0, 0, max(2, int(bar_w * g)), 9), radius=5, fill=THEME.a1 + (255,))
+        return im, ctx.W / 2 - bar_w / 2 + im.width / 2, y + final.height / 2 + 8
+    return [first, Item(None, 0, 0, t_in, render=bar, z=6)]
+
+
+def _same_text(a: str, b: str) -> bool:
+    wa, wb = set(re.findall(r"\w+", a.lower())), set(re.findall(r"\w+", b.lower()))
+    return bool(wa and wb) and wa <= wb                              # từ khóa nằm trọn trong một nhãn (trùng lặp)
 
 
 def scene_items(ctx: Ctx, m: dict, rt: list, dur: float) -> list:
@@ -887,7 +1094,8 @@ def scene_items(ctx: Ctx, m: dict, rt: list, dur: float) -> list:
     if m["layout"] in PANELED:
         top = 0.06 if m["layout"] == "hub" else 0.14
         items.append(_panel(ctx, (ctx.W * 0.04, ctx.H * top, ctx.W * 0.96, ctx.H * (0.8 if m.get("callout") else 0.95))))
-    if m.get("callout"):
+    texts = [nd.get("label", "") for nd in m["nodes"]] + [m.get("title", "")]
+    if m.get("callout") and not any(_same_text(m["callout"], t) for t in texts if t):         # từ khóa trùng nhãn thì bỏ (tránh lặp chữ)
         items += callout_items(ctx, m["callout"], max(rt) + 0.7 if len(rt) > 1 else rt[0] + 0.9)
     return items
 
@@ -918,8 +1126,54 @@ def reveal_times(n: int, steps: list, word_t: list, dur: float) -> list:
 
 
 def make_bg(size) -> Image.Image:
-    """Nền tối phẳng (như clip mẫu) kích thước khung; chấm lưới mờ được vẽ theo tọa độ bàn vẽ ở scene_frames để camera lia thấy nền trôi."""
-    return Image.new("RGB", size, MI.BG)
+    """Nền theo giao diện của clip: chuyển màu từ trên xuống + hai vầng sáng mờ (ánh sáng cố định theo khung hình; hoa văn nền và hạt sáng trôi theo camera ở scene_frames)."""
+    from PIL import ImageOps
+    W, H = size
+    grad = Image.linear_gradient("L").resize((W, H))
+    top, bot = Image.new("RGB", (W, H), THEME.bg0), Image.new("RGB", (W, H), THEME.bg1)
+    im = Image.composite(bot, top, grad)
+    for cx, cy, r, col in ((W * 0.18, H * 0.2, min(W, H) * 0.62, THEME.glow0), (W * 0.84, H * 0.82, min(W, H) * 0.68, THEME.glow1)):
+        g = ImageOps.invert(Image.radial_gradient("L")).resize((int(r * 2), int(r * 2))).point(lambda v: int(max(0, v - 80) * 0.19 * 255 / 175))
+        im.paste(Image.new("RGB", g.size, col), (int(cx - r), int(cy - r)), g)
+    return im
+
+
+def _deco_color(k: float = 0.35):
+    return tuple(int(a + (b - a) * k) for a, b in zip(THEME.bg1, THEME.a1))
+
+
+def draw_deco(fr: Image.Image, cam, t: float, W: int, H: int):
+    """Hoa văn nền (chấm / đường chéo / lưới — mỗi bài một kiểu) + hạt sáng bay chậm; trôi theo camera với tốc độ khác nhau tạo chiều sâu."""
+    d = ImageDraw.Draw(fr)
+    step = max(24, int(min(W, H) * 0.07))
+    col = _deco_color(0.12)
+    if THEME.deco == "dots":
+        gx0, gy0 = int(cam[0]) // step * step, int(cam[1]) // step * step
+        for gy in range(gy0, int(cam[1]) + H + step, step):
+            for gx in range(gx0, int(cam[0]) + W + step, step):
+                x, y = gx - cam[0], gy - cam[1]
+                d.ellipse((x - 1, y - 1, x + 1, y + 1), fill=col)
+    elif THEME.deco == "grid":
+        s2 = step * 3
+        for gx in range(int(cam[0]) // s2 * s2, int(cam[0]) + W + s2, s2):
+            d.line([(gx - cam[0], 0), (gx - cam[0], H)], fill=col, width=1)
+        for gy in range(int(cam[1]) // s2 * s2, int(cam[1]) + H + s2, s2):
+            d.line([(0, gy - cam[1]), (W, gy - cam[1])], fill=col, width=1)
+    else:
+        s2 = step * 2
+        off = (cam[0] + cam[1]) % s2
+        for k in range(-H // s2 - 2, (W + H) // s2 + 3):
+            x = k * s2 - off
+            d.line([(x, H), (x + H, 0)], fill=col, width=1)
+    for i in range(22):                                                  # hạt sáng
+        sx, sy = (i * 197 + 41) % 1000 / 1000.0, (i * 389 + 17) % 1000 / 1000.0
+        sp = 6 + (i % 5) * 3
+        par = 0.25 + (i % 4) * 0.15
+        x = (sx * W - cam[0] * par) % W
+        y = (sy * H - t * sp - cam[1] * par) % H
+        tw = 0.5 + 0.5 * math.sin(t * (0.8 + (i % 3) * 0.5) + i)
+        r = 1.5 + (i % 3) * 0.9
+        d.ellipse((x - r, y - r, x + r, y + r), fill=_deco_color(0.15 + 0.4 * tw))
 
 
 def world_cells(n: int, size) -> list:
@@ -948,8 +1202,6 @@ def scene_frames(work: Path, i: int, size, dur: float, items: list, voice: Path,
            "-crf", "22", "-pix_fmt", "yuv420p", "-r", str(V.FPS), "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2", "-frames:v", str(n), str(out)]
     kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=log, **kw)
-    step = max(24, int(min(W, H) * 0.07))
-    dot = (28, 34, 43)
     try:
         for f in range(n):
             t = f / V.FPS
@@ -959,12 +1211,7 @@ def scene_frames(work: Path, i: int, size, dur: float, items: list, voice: Path,
             else:
                 k, cam = 1.0, cell
             fr = bg_big.copy()
-            d = ImageDraw.Draw(fr)
-            gx0, gy0 = int(cam[0]) // step * step, int(cam[1]) // step * step
-            for gy in range(gy0, int(cam[1]) + H + step, step):
-                for gx in range(gx0, int(cam[0]) + W + step, step):
-                    x, y = gx - cam[0], gy - cam[1]
-                    d.ellipse((x - 1, y - 1, x + 1, y + 1), fill=dot)
+            draw_deco(fr, cam, t, W, H)
             if prev is not None and k < 1.0:
                 draw_items(fr, prev[1], prev[2], 0.0, prev[0][0] - cam[0], prev[0][1] - cam[1])
             draw_items(fr, items, t, 0.0, cell[0] - cam[0], cell[1] - cam[1])
@@ -992,6 +1239,7 @@ def render(video_id: int):
     fmt = (v.get("options") or {}).get("format") or cfg["format"]
     size = SIZES.get(fmt, SIZES["ngang"])
     ctx = Ctx(size)
+    set_theme(next((sc["motion"].get("theme") for sc in scenes if sc["motion"].get("theme")), ""), v.get("title", ""))
     work = V.VIDEO_DIR / str(video_id)
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True, exist_ok=True)
@@ -1021,7 +1269,7 @@ def render(video_id: int):
         step(f"Cảnh {i + 1}/{total}: vẽ hình ({m['layout']})")
         items = scene_items(ctx, m, rt, dur)
         if m["title"]:
-            items.append(Item(ctx.text(m["title"], 0.05, MI.TEAL, maxw=int(ctx.W * 0.85), black=True), ctx.W / 2, ctx.H * 0.075, 0.1, z=7))
+            items.append(Item(ctx.text(m["title"], 0.05, THEME.a1, maxw=int(ctx.W * 0.85), black=True), ctx.W / 2, ctx.H * 0.075, 0.1, z=7))
         scene_frames(work, i, size, dur, items, work / f"voice{i}.mp3", bg_big, cells[i], prev)
         prev = (cells[i], items, dur)
         durations.append(dur)

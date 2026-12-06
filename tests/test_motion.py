@@ -20,6 +20,7 @@ RAW = [
     {"narration": "Ba lớp xếp chồng.", "layout": "stack", "nodes": [{"icon": "database", "label": "Dữ liệu"}, {"icon": "magnifier", "label": "Kiểm tra"}, {"icon": "chart_bars", "label": "Báo cáo"}], "highlight": [1]},
     {"narration": "Máy tính nối với trợ lý AI nhưng có đường bị chặn.", "layout": "graph", "nodes": [{"icon": "chip", "label": "Rust"}, {"icon": "desk", "label": "Lập trình"}, {"icon": "robot", "label": "AI agent", "note": "Viết giúp!"}],
      "links": [{"from": 0, "to": 1, "kind": "flow"}, {"from": 1, "to": 2, "kind": "talk"}, {"from": 0, "to": 2, "kind": "bad"}], "callout": "Vì sao?"},
+    {"narration": "Mức giảm là ba mươi phần trăm.", "layout": "stat", "nodes": [{"icon": "percent", "label": "Giảm thuế"}], "number": "30", "unit": "%"},
     {"narration": "Nhớ kiểm tra trước khi nộp.", "layout": "title", "nodes": [{"icon": "bulb", "label": "Kiểm tra trước"}]},
 ]
 
@@ -136,7 +137,7 @@ def test_compare_bars_grow():
     raw = RAW[6]
     a = _bg_count(_frame("compare", raw, 1.0))
     b = _bg_count(_frame("compare", raw, 7.0))
-    teal = lambda im: sum(1 for p in im.getdata() if abs(p[0] - MI.TEAL[0]) < 12 and abs(p[1] - MI.TEAL[1]) < 12 and abs(p[2] - MI.TEAL[2]) < 12)   # noqa: E731
+    teal = lambda im: sum(1 for p in im.getdata() if abs(p[0] - motion.THEME.a1[0]) < 12 and abs(p[1] - motion.THEME.a1[1]) < 12 and abs(p[2] - motion.THEME.a1[2]) < 12)   # noqa: E731
     assert teal(_frame("compare", raw, 7.0)) > teal(_frame("compare", raw, 0.45)) * 1.5 and b > a
 
 
@@ -235,9 +236,37 @@ def test_hub_notes_do_not_cover_the_center_label():
     assert bubbles and all(abs(b.x - ctx.W / 2) > 120 or b.y < ctx.H * 0.3 for b in bubbles)      # bóng thoại của vệ tinh phía dưới nằm bên cạnh, không đè giữa
 
 
-def test_background_is_flat_dark_like_the_reference_clip():
-    bg = motion.make_bg((960, 540))
-    assert bg.size == (960, 540) and len(set(bg.getdata())) == 1 and bg.getpixel((5, 5)) == MI.BG
+def test_background_is_a_dark_gradient_with_soft_glow_in_the_theme_colors():
+    for name in motion.THEMES:
+        motion.set_theme(name)
+        bg = motion.make_bg((960, 540))
+        px = [bg.getpixel((x, y)) for x in range(0, 960, 60) for y in range(0, 540, 60)]
+        assert bg.size == (960, 540) and len(set(px)) > 6 and max(sum(p) for p in px) < 330         # không phải một màu đặc, vẫn tối
+    motion.set_theme("mono")
+
+
+def test_each_article_gets_its_own_theme_and_ai_choice_wins():
+    assert motion.pick_theme("royal", "bất kỳ") == "royal" and motion.pick_theme("không-có", "a") in motion.THEMES
+    picks = {motion.pick_theme("", f"Bài viết số {i} về thuế và hóa đơn {i * 7}") for i in range(30)}
+    assert len(picks) >= 4                                                                             # nhiều bài → nhiều giao diện khác nhau
+    assert motion.pick_theme("", "cùng bài") == motion.pick_theme("", "cùng bài")
+    motion.set_theme("ember")
+    assert motion.THEME.a1 == motion.THEMES["ember"]["a1"] and MI.TILE["fill"] == motion.THEMES["ember"]["tile"]
+    motion.set_theme("mono")
+    assert motion.clean_motion({"layout": "title", "nodes": [{"icon": "bulb"}], "theme": "Forest"})["theme"] == "forest"
+
+
+def test_icons_move_on_their_own_and_callout_numbers_count_up():
+    a, b = MI.anim_icon("gear", 120, None, 0.3), MI.anim_icon("gear", 120, None, 0.6)
+    assert a.size == b.size and list(a.getdata()) != list(b.getdata())
+    raw = {"layout": "title", "nodes": [{"icon": "percent", "label": "Ưu đãi"}], "callout": "Giảm 30% thuế"}
+    early, late = _frame("title", raw, 2.0), _frame("title", raw, 8.0)
+    assert _diff(early, late) > 100
+    assert motion._count_parts("GIẢM 30% THUẾ") == ("GIẢM ", "30", "% THUẾ") and motion._count_parts("Không số") is None
+    same = {"layout": "title", "nodes": [{"icon": "percent", "label": "Giảm 30% thuế"}], "callout": "GIẢM 30% THUẾ"}
+    m = motion.clean_motion(same)
+    items = motion.scene_items(motion.Ctx((960, 540)), m, [0.3], 9.0)
+    assert not any(getattr(i, "z", 0) == 6 for i in items)                                         # từ khóa trùng nhãn thì bỏ, không lặp chữ
 
 
 def test_scenes_sit_side_by_side_on_one_big_canvas():
@@ -289,4 +318,12 @@ def test_graph_links_are_cleaned_and_drawn_progressively():
 def test_only_list_like_layouts_keep_a_background_card_and_question_callout_is_yellow():
     assert motion.PANELED == {"stack", "grid"}
     img = _frame("title", {"layout": "title", "nodes": [{"icon": "bulb", "label": ""}], "callout": "Vì sao?"}, 8.0)
-    assert sum(1 for p in img.crop((300, 430, 660, 520)).getdata() if abs(p[0] - MI.YELLOW[0]) < 15 and abs(p[1] - MI.YELLOW[1]) < 15) > 300
+    assert sum(1 for p in img.crop((300, 430, 660, 520)).getdata() if abs(p[0] - motion.THEME.a2[0]) < 15 and abs(p[1] - motion.THEME.a2[1]) < 15) > 300
+
+
+def test_stat_layout_counts_up_and_falls_back_without_a_number():
+    m = motion.clean_motion({"layout": "stat", "nodes": [{"icon": "percent", "label": "Giảm"}], "number": "30 %", "unit": "%"})
+    assert m["layout"] == "stat" and m["number"] == "30"
+    assert motion.clean_motion({"layout": "stat", "nodes": [{"icon": "percent"}]})["layout"] == "title"
+    raw = {"layout": "stat", "nodes": [{"icon": "percent", "label": "Giảm"}], "number": "30", "unit": "%"}
+    assert _diff(_frame("stat", raw, 1.0), _frame("stat", raw, 8.0)) > 800            # vòng tròn đầy dần + số chạy lên
