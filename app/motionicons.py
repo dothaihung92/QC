@@ -3,15 +3,15 @@ Mỗi biểu tượng vẽ trên lưới 100x100, phóng 4 lần rồi thu nhỏ
 """
 from PIL import Image, ImageDraw
 
-BG = (18, 22, 28)
-PANEL = (33, 41, 52)
-PANEL2 = (47, 58, 74)
+BG = (16, 17, 22)
+PANEL = (28, 30, 38)
+PANEL2 = (44, 49, 62)
 LINE = (120, 135, 155)
 WHITE = (236, 240, 246)
 ORANGE = (232, 118, 90)
 TEAL = (82, 199, 184)
 YELLOW = (242, 193, 78)
-BLUE = (79, 143, 232)
+BLUE = (98, 170, 235)
 RED = (224, 82, 77)
 GREEN = (91, 199, 122)
 PURPLE = (160, 107, 224)
@@ -53,7 +53,23 @@ class _C:
         self.d.arc(self.p(*box), a0, a1, fill=fill, width=max(1, int(w * self.k)))
 
     def done(self, size: int):
-        return self.im.resize((size, size), Image.LANCZOS)
+        return _polish(self.im, self.n).resize((size, size), Image.LANCZOS)
+
+
+def _polish(im: Image.Image, n: int) -> Image.Image:
+    """Làm hình 'có chiều sâu' như tranh minh họa: đổ sáng từ trên xuống + viền tối mảnh bên trong mép (như nét viền hoạt hình)."""
+    from PIL import ImageChops, ImageFilter
+    a = im.getchannel("A")
+    r = max(2, int(n * 0.014))
+    edge = ImageChops.subtract(a, a.filter(ImageFilter.MinFilter(2 * r + 1)))              # dải mép trong của hình
+    rgb = im.convert("RGB")
+    grad = Image.linear_gradient("L").resize((n, n)).point(lambda v: int(255 - v * 0.09))   # sáng trên → tối dưới ~9% (nhẹ, để màu không xỉn)
+    rgb = ImageChops.multiply(rgb, Image.merge("RGB", (grad, grad, grad)))
+    dark = Image.new("RGB", (n, n), (14, 15, 20))
+    rgb = Image.composite(Image.blend(rgb, dark, 0.38), rgb, edge)
+    out = rgb.convert("RGBA")
+    out.putalpha(a)
+    return out
 
 
 def _face(c, cx=50, cy=34, skin=SKIN, glasses=False):
@@ -499,7 +515,28 @@ DESCRIPTIONS = {
     "truck": "vận chuyển / giao hàng", "star": "nổi bật / ưu tiên", "mail": "thư / email", "cart": "mua hàng / giỏ hàng", "percent": "thuế suất / phần trăm / giảm giá", "robot": "trợ lý AI / chương trình tự động (AI agent)",
     "desk": "người đang ngồi làm việc trước máy tính"}
 
+FREE = {"person", "worker", "boss", "people", "desk", "robot", "chip", "brick", "gate", "truck", "rocket", "bulb", "star", "key", "lock"}   # nhân vật / vật lớn đứng tự do; còn lại đặt trong ô nền tối
+
 _cache = {}
+_tiles = {}
+
+
+def tile(name: str, size: int, color=None):
+    """Biểu tượng đặt trong ô vuông tối bo góc có viền mờ (như logo ứng dụng trong clip mẫu); nhân vật / vật lớn đứng tự do không có ô."""
+    if name in FREE:
+        return icon(name, size, color)
+    key = (name, size, tuple(color) if color else None)
+    if key not in _tiles:
+        S2 = 3
+        n = size * S2
+        im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        d.rounded_rectangle((0, 0, n - 1, n - 1), radius=int(n * 0.22), fill=PANEL + (255,), outline=(52, 56, 70, 255), width=max(2, S2))
+        ic = icon(name, int(size * 0.64), color)
+        ic = ic.resize((ic.width * S2, ic.height * S2), Image.LANCZOS)
+        im.paste(ic, ((n - ic.width) // 2, (n - ic.height) // 2), ic)
+        _tiles[key] = im.resize((size, size), Image.LANCZOS)
+    return _tiles[key].copy()
 
 
 def icon(name: str, size: int, color=None):

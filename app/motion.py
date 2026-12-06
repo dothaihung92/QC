@@ -299,9 +299,9 @@ def draw_items(base: Image.Image, items: list, t: float, exit_k: float = 0.0, dx
         base.paste(img, (x, y), img)
 
 
-def _labeled(ctx: Ctx, nd: dict, size: int, label_k=0.042):
+def _labeled(ctx: Ctx, nd: dict, size: int, label_k=0.05):
     """Biểu tượng + nhãn bên dưới thành một ảnh."""
-    ic = MI.icon(nd["icon"], size, MI.COLORS.get(nd.get("color")) if nd.get("color") else None)
+    ic = MI.tile(nd["icon"], size, MI.COLORS.get(nd.get("color")) if nd.get("color") else None)
     if not nd.get("label"):
         return ic
     tx = ctx.text(nd["label"], label_k, MI.WHITE, maxw=int(size * 2.0))
@@ -309,6 +309,26 @@ def _labeled(ctx: Ctx, nd: dict, size: int, label_k=0.042):
     im.paste(ic, ((im.width - size) // 2, 0), ic)
     im.paste(tx, ((im.width - tx.width) // 2, size + 8), tx)
     return im
+
+
+def _node_img(ctx: Ctx, nd: dict, size: int, above=False, label_k=0.046):
+    """Biểu tượng + nhãn (dưới hoặc TRÊN biểu tượng) → (ảnh, độ lệch tâm biểu tượng so với tâm ảnh) để đường nối neo đúng vào biểu tượng, không đè chữ."""
+    ic = MI.tile(nd["icon"], size, MI.COLORS.get(nd.get("color")) if nd.get("color") else None)
+    if not nd.get("label"):
+        return ic, 0.0
+    tx = ctx.text(nd["label"], label_k, MI.WHITE, maxw=int(size * 2.0))
+    pill = Image.new("RGBA", (tx.width + 14, tx.height), (0, 0, 0, 0))                       # nền tối sau chữ: đường nối đi ngang qua bị cắt gọn, chữ luôn rõ
+    ImageDraw.Draw(pill).rounded_rectangle((0, 2, pill.width - 1, pill.height - 3), radius=pill.height // 3, fill=MI.BG + (235,))
+    pill.alpha_composite(tx, (7, 0))
+    tx = pill
+    im = Image.new("RGBA", (max(size, tx.width), size + tx.height + 8), (0, 0, 0, 0))
+    if above:
+        im.paste(tx, ((im.width - tx.width) // 2, 0), tx)
+        im.paste(ic, ((im.width - size) // 2, tx.height + 8), ic)
+        return im, (tx.height + 8 + size / 2) - im.height / 2
+    im.paste(ic, ((im.width - size) // 2, 0), ic)
+    im.paste(tx, ((im.width - tx.width) // 2, size + 8), tx)
+    return im, size / 2 - im.height / 2
 
 
 def _bubble(ctx: Ctx, text: str):
@@ -371,7 +391,7 @@ def _flow_arrow(a, b, t_in, color=MI.LINE, w=5, head=16, z=-1):
     return Item(None, 0, 0, t_in, render=r, z=z)
 
 
-LINK_COLORS = {"flow": MI.ORANGE, "talk": MI.BLUE, "bad": MI.BLUE}
+LINK_COLORS = {"flow": (226, 124, 78), "talk": (110, 184, 232), "bad": (110, 184, 232)}
 
 
 def _link(a, b, t_in, kind="flow", bend=0.18, w=3, z=-1, sign=1):
@@ -660,20 +680,21 @@ def L_gate(ctx, m, rt, dur):
 
 def L_hub(ctx, m, rt, dur):
     nodes = m["nodes"]
-    cx, cy = ctx.W / 2, ctx.H * 0.52
-    big = int(ctx.isz * 0.95)
+    cx, cy = ctx.W / 2, ctx.H * 0.54
+    big = int(ctx.isz * 0.8)
     items = [Item(_labeled(ctx, nodes[0], big), cx, cy, rt[0], fx="pop", z=1, bob=3)]
     sats = nodes[1:]
     n = len(sats)
-    rx, ry = (ctx.W * 0.38, ctx.H * 0.3) if ctx.land else (ctx.W * 0.34, ctx.H * 0.3)
-    sz = int(ctx.isz * (0.66 if n <= 4 else 0.56))
+    nsat = len(nodes) - 1
+    rx, ry = (ctx.W * 0.38, ctx.H * (0.28 if nsat >= 4 else 0.32)) if ctx.land else (ctx.W * 0.34, ctx.H * 0.3)
+    sz = int(ctx.isz * (0.6 if n <= 4 else 0.52))
     pos = [(cx, cy)]
     for k, nd in enumerate(sats):
         ang = -math.pi / 2 + 2 * math.pi * k / n
         sx, sy = cx + rx * math.cos(ang), cy + ry * math.sin(ang)
         pos.append((sx, sy))
         t0 = rt[k + 1]
-        items.append(Item(_labeled(ctx, nd, sz, 0.036), sx, sy, t0, fx="pop", z=1, bob=3.5, phase=k * 1.7))
+        items.append(Item(_labeled(ctx, nd, sz), sx, sy, t0, fx="pop", z=1, bob=3.5, phase=k * 1.7))
         d0 = big * 0.6
         ux, uy = sx - cx, sy - cy
         ln = math.hypot(ux, uy) or 1
@@ -754,7 +775,7 @@ def L_compare(ctx, m, rt, dur):
     x_icon = ctx.W * (0.15 if ctx.land else 0.18)
     x_bar = ctx.W * (0.29 if ctx.land else 0.3)
     for k, nd in enumerate(nodes[:2]):
-        items.append(Item(_labeled(ctx, nd, sz, 0.036), x_icon, ys[k], rt[k], fx="pop", bob=3, phase=k * 2))
+        items.append(Item(_labeled(ctx, nd, sz), x_icon, ys[k], rt[k], fx="pop", bob=3, phase=k * 2))
         col = (MI.TEAL, MI.ORANGE)[k]
         t0 = rt[k] + 0.3
         frac = vals[k] / 100.0
@@ -823,17 +844,20 @@ def L_graph(ctx, m, rt, dur):
     nodes, n = m["nodes"], len(m["nodes"])
     if ctx.land:
         xs = [ctx.W * (0.13 + 0.74 * k / max(1, n - 1)) for k in range(n)]
-        pos = [(xs[k], ctx.H * (0.30 if k % 2 == 0 else 0.68)) for k in range(n)]
+        pos = [(xs[k], ctx.H * (0.28 if k % 2 == 0 else 0.62)) for k in range(n)]
         sz = int(ctx.isz * (0.78 if n <= 4 else 0.64))
     else:
         ys = [ctx.H * (0.13 + 0.62 * k / max(1, n - 1)) for k in range(n)]
         pos = [(ctx.W * (0.27 if k % 2 == 0 else 0.73), ys[k]) for k in range(n)]
         sz = int(ctx.isz * (0.82 if n <= 4 else 0.66))
-    items = [Item(_labeled(ctx, nd, sz, 0.036), pos[k][0], pos[k][1], rt[k], fx="pop", z=2, bob=3, phase=k * 1.3) for k, nd in enumerate(nodes)]
+    items = []
+    for k, nd in enumerate(nodes):                                  # hàng trên: nhãn nằm trên biểu tượng; hàng dưới: nhãn nằm dưới → đường nối (đi giữa hai hàng) không đè chữ
+        img, dy = _node_img(ctx, nd, sz, above=(k % 2 == 0))
+        pos[k] = (pos[k][0], pos[k][1])
+        items.append(Item(img, pos[k][0], pos[k][1] - dy, rt[k], fx="pop", z=2, bob=3, phase=k * 1.3))
     for j, lk in enumerate(m["links"]):
         a, b = lk["from"], lk["to"]
-        anchor = [(x, y - sz * 0.1) for x, y in pos]                # tâm biểu tượng (nhãn nằm bên dưới)
-        p0, p1 = _edge(anchor[a], anchor[b], sz * 0.55)
+        p0, p1 = _edge(pos[a], pos[b], sz * 0.56)
         items.append(_link(p0, p1, max(rt[a], rt[b]) - 0.05, lk["kind"], 0.2 if j % 2 == 0 else -0.2, z=0, sign=1))
     _notes(items, ctx, nodes, pos, sz, rt)
     return items
